@@ -250,7 +250,7 @@ run "rejects_a_restic_api_port_collision" {
   command = plan
 
   variables {
-    rustfs_app_api_port = 30300
+    rustfs_app_api_port  = 30300
     rest_server_app_port = 30300
   }
 
@@ -261,9 +261,9 @@ run "rejects_a_published_restic_console_port_collision" {
   command = plan
 
   variables {
-    rustfs_app_web_port       = 30301
-    rustfs_app_web_published  = true
-    rest_server_app_port      = 30301
+    rustfs_app_web_port      = 30301
+    rustfs_app_web_published = true
+    rest_server_app_port     = 30301
   }
 
   expect_failures = [var.rest_server_app_enabled]
