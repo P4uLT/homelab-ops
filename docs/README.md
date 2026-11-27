@@ -11,7 +11,8 @@
 ## Runbooks
 
 [Operational procedures](runbooks/README.md) cover servers, images, workloads,
-and credentials, including [local Packer plugin overrides](runbooks/override-packer-plugin.md).
+and credentials, including [local Packer plugin overrides](runbooks/override-packer-plugin.md)
+and [installing the Restic backup server](runbooks/truenas-install-restic-rest-server.md).
 
 ## Design
 

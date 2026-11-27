@@ -1,8 +1,9 @@
 # Install the RustFS application on the Gen8
 
-RustFS is the one application on the NAS. The storage root installs it from
-the TrueNAS catalog and publishes its S3 API. The RustFS root owns the
-buckets, the users, and the policies.
+The storage root installs RustFS from the TrueNAS catalog and publishes its
+S3 API. It can also install the optional Restic backup server. This runbook
+covers RustFS. See the [Restic runbook](truenas-install-restic-rest-server.md).
+The RustFS root owns the buckets, the users, and the policies.
 
 ## Prepare the inputs
 
