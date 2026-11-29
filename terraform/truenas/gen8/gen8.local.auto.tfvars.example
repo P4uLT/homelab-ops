@@ -93,14 +93,19 @@ datasets = {
   #   name       = "tank/rustfs"
   #   share_type = "APPS"
   # }
+
+  # Restic repositories. Keep this entry to retain the data when the app is off.
+  # restic = {
+  #   name       = "tank/restic"
+  #   share_type = "APPS"
+  # }
 }
 
-# The one application on this NAS. Read the offered chart version from the
-# TrueNAS catalog before the first apply. Keep it pinned: an upgrade is a
-# deliberate change.
-# The text plan masks the application values. This file still holds the
-# access key and the secret key, so restrict it to your user.
-# Turning the gate off after install plans the application's removal.
+# Optional catalog applications. Keep each chart version pinned. An upgrade
+# is a deliberate change.
+# The text plan masks sensitive app values. This file holds app credentials,
+# so restrict it to your user.
+# Turning an app gate off after install plans that app's removal.
 # rustfs_app_enabled        = true
 # rustfs_app_version        = "1.1.47"
 # rustfs_app_dataset        = "tank/rustfs"
@@ -114,3 +119,18 @@ datasets = {
 # NAS firewall to the operator and Talos networks.
 # rustfs_app_access_key     = "RUSTFS_ACCESS_KEY"
 # rustfs_app_secret_key     = "RUSTFS_SECRET_KEY"
+
+# Replace both placeholders. Use a lowercase username and mint a password
+# outside OpenTofu with at least eight characters. Select a numeric ID from
+# acme_certificate_ids for a certificate
+# that covers the Restic DNS name. The `shared` key is an example, not a rule.
+# See docs/runbooks/truenas-acme-ovh.md for certificate issuance.
+# rest_server_app_enabled        = true
+# rest_server_app_version        = "1.1.17"
+# rest_server_app_dataset        = "tank/restic"
+# rest_server_app_port           = 30248
+# rest_server_app_certificate_id = 1
+# rest_server_app_append_only    = false
+# rest_server_app_users = {
+#   "BACKUP_USER" = "RESTIC_BACKUP_PASSWORD"
+# }

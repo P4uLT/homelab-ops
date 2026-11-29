@@ -19,8 +19,10 @@ OpenTofu roots and modules, grouped by provider and target.
 - `bootstrap/truenas/gen8/` owns the Gen8 pool, provisioning identity, local
   users and groups, NFS and `cifs` services, and optional certificates.
   `truenas/gen8/` consumes certificate IDs and owns
-  datasets, permissions, shares, and the optional RustFS application. See the
-  [TrueNAS bootstrap runbook](../docs/runbooks/bootstrap-truenas.md).
+  datasets, permissions, shares, and the optional RustFS and Restic apps. See
+  the [TrueNAS bootstrap runbook](../docs/runbooks/bootstrap-truenas.md), the
+  [RustFS runbook](../docs/runbooks/truenas-install-rustfs-app.md), and the
+  [Restic runbook](../docs/runbooks/truenas-install-restic-rest-server.md).
   Neither root manages dynamically provisioned Kubernetes volumes.
 - `rustfs/gen8/` owns the RustFS buckets, one user and policy per bucket, and
   their quotas. It applies after the TrueNAS root installed the application.
