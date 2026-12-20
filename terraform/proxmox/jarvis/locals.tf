@@ -31,7 +31,7 @@ locals {
   # while recreating the source, which would otherwise force VM replacement.
   download_vm_image_file_ids = {
     for label, image in local.download_vm_images :
-    label => "${image.storage}:iso/${image.file_name}"
+    label => "${image.storage}:${image.content_type}/${image.file_name}"
   }
   resolved_vm_images = {
     for label, image in var.vm_images : label => merge(image, {
