@@ -6,12 +6,9 @@ variables {
   bridge  = "vmbr0"
   id      = 1001
   name    = "fixture-linux"
-  disk    = 8
   image = {
-    template_id   = 950
-    bios          = "seabios"
-    min_disk_size = 8
-    cloud_init    = true
+    file_id    = "local:iso/linux-13.6.qcow2.img"
+    cloud_init = true
   }
   initialization = {
     username = "admin"
@@ -21,6 +18,13 @@ variables {
 
 run "template_uses_the_same_vm_resource" {
   command = plan
+  variables {
+    bios = "seabios"
+    image = {
+      template_id = 950
+      cloud_init  = true
+    }
+  }
   assert {
     condition = (
       proxmox_virtual_environment_vm.this.vm_id == 1001 &&
@@ -28,10 +32,10 @@ run "template_uses_the_same_vm_resource" {
       proxmox_virtual_environment_vm.this.clone[0].full &&
       proxmox_virtual_environment_vm.this.clone[0].datastore_id == var.storage &&
       proxmox_virtual_environment_vm.this.disk[0].file_id == null &&
+      proxmox_virtual_environment_vm.this.disk[0].import_from == null &&
       proxmox_virtual_environment_vm.this.bios == "seabios" &&
       length(proxmox_virtual_environment_vm.this.efi_disk) == 0 &&
       proxmox_virtual_environment_vm.this.boot_order == tolist(["scsi0"]) &&
-      proxmox_virtual_environment_vm.this.disk[0].size == 8 &&
       proxmox_virtual_environment_vm.this.protection
     )
     error_message = "A template is an image source for the same protected VM resource."
@@ -41,7 +45,8 @@ run "template_uses_the_same_vm_resource" {
       proxmox_virtual_environment_vm.this.initialization[0].user_account[0].username == "admin" &&
       nonsensitive(proxmox_virtual_environment_vm.this.initialization[0].user_account[0].keys) == tolist(var.initialization.ssh_keys) &&
       try(length(nonsensitive(proxmox_virtual_environment_vm.this.initialization[0].user_account[0].password)), 0) == 0 &&
-      proxmox_virtual_environment_vm.this.initialization[0].ip_config[0].ipv4[0].address == "dhcp"
+      proxmox_virtual_environment_vm.this.initialization[0].ip_config[0].ipv4[0].address == "dhcp" &&
+      proxmox_virtual_environment_vm.this.agent[0].wait_for_ip[0].ipv4
     )
     error_message = "Cloud-init uses an explicit nonroot key-only account and network settings."
   }
@@ -49,20 +54,14 @@ run "template_uses_the_same_vm_resource" {
 
 run "a_file_image_can_also_use_cloud_init_and_seabios" {
   command = plan
-  variables {
-    image = {
-      file_id       = "local:iso/linux-13.6.qcow2.img"
-      bios          = "seabios"
-      min_disk_size = 8
-      cloud_init    = true
-    }
-  }
+  variables { bios = "seabios" }
   assert {
     condition = (
       length(proxmox_virtual_environment_vm.this.clone) == 0 &&
-      proxmox_virtual_environment_vm.this.disk[0].file_id == "local:iso/linux-13.6.qcow2.img" &&
+      proxmox_virtual_environment_vm.this.disk[0].file_id == var.image.file_id &&
       length(proxmox_virtual_environment_vm.this.initialization) == 1 &&
-      length(proxmox_virtual_environment_vm.this.efi_disk) == 0
+      length(proxmox_virtual_environment_vm.this.efi_disk) == 0 &&
+      proxmox_virtual_environment_vm.this.agent[0].wait_for_ip[0].ipv4
     )
     error_message = "Initialization and firmware are image capabilities, not clone-specific behavior."
   }
@@ -72,7 +71,6 @@ run "a_template_can_use_uefi_without_cloud_init" {
   command = plan
   variables {
     image          = { template_id = 950 }
-    disk           = 64
     initialization = null
   }
   assert {
@@ -81,7 +79,8 @@ run "a_template_can_use_uefi_without_cloud_init" {
       length(proxmox_virtual_environment_vm.this.initialization) == 0 &&
       proxmox_virtual_environment_vm.this.bios == "ovmf" &&
       proxmox_virtual_environment_vm.this.efi_disk[0].type == "4m" &&
-      !proxmox_virtual_environment_vm.this.efi_disk[0].pre_enrolled_keys
+      !proxmox_virtual_environment_vm.this.efi_disk[0].pre_enrolled_keys &&
+      length(proxmox_virtual_environment_vm.this.agent[0].wait_for_ip) == 0
     )
     error_message = "A template doesn't imply SeaBIOS or cloud-init."
   }
@@ -98,9 +97,9 @@ run "static_network_settings_are_preserved" {
         gateway = join(".", [192, 0, 2, 1])
       }
     }
-    protection    = false
-    cpu_type      = "x86-64-v2-AES"
-    disk_iothread = true
+    protection = false
+    cpu        = { type = "x86-64-v2-AES" }
+    disk       = { iothread = true }
   }
   assert {
     condition = (
@@ -140,8 +139,8 @@ run "template_id_cannot_be_the_workload_id" {
 
 run "unsupported_firmware_is_rejected" {
   command = plan
-  variables { image = { template_id = 950, bios = "invalid" } }
-  expect_failures = [var.image]
+  variables { bios = "invalid" }
+  expect_failures = [var.bios]
 }
 
 run "cloud_init_account_is_required_when_enabled" {
@@ -152,7 +151,7 @@ run "cloud_init_account_is_required_when_enabled" {
 
 run "cloud_init_is_rejected_when_not_supported" {
   command = plan
-  variables { image = { template_id = 950, min_disk_size = 8 } }
+  variables { image = { template_id = 950 } }
   expect_failures = [var.initialization]
 }
 
@@ -204,12 +203,6 @@ run "invalid_static_network_is_rejected" {
   expect_failures = [var.initialization]
 }
 
-run "disk_cannot_shrink_the_declared_image" {
-  command = plan
-  variables { disk = 7 }
-  expect_failures = [var.disk]
-}
-
 run "create_a_disposable_workload" {
   command = apply
   variables {
@@ -224,10 +217,8 @@ run "a_disposable_workload_can_select_another_image" {
     prevent_destroy = false
     protection      = false
     image = {
-      template_id   = 951
-      bios          = "seabios"
-      min_disk_size = 8
-      cloud_init    = true
+      template_id = 951
+      cloud_init  = true
     }
   }
   assert {
