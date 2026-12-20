@@ -6,12 +6,12 @@ override_resource {
   }
 }
 variables {
-  node          = "fixture"
-  storage       = "local-lvm"
-  bridge        = "vmbr0"
-  id            = 1001
-  name          = "fixture-haos"
-  image_file_id = "local:iso/haos_ova-18.3.qcow2.img"
+  node    = "fixture"
+  storage = "local-lvm"
+  bridge  = "vmbr0"
+  id      = 1001
+  name    = "fixture-haos"
+  image   = { file_id = "local:iso/haos_ova-18.3.qcow2.img" }
 }
 run "network_outputs_are_sensitive_and_preserve_values" {
   command = plan
