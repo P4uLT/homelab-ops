@@ -201,7 +201,7 @@ The root also manages optional VM workloads and downloaded VM images.
 VM deletion guards block a root-wide destroy by default.
 See [Workload deletion protection](../../terraform/README.md#workload-deletion-protection).
 Removing a workload leaves its source image in place.
-Removing a `vm_image_downloads` pin deletes that downloaded image from Proxmox.
+Removing a `vm_images` entry that pins a download URL deletes that downloaded image from Proxmox.
 
 ## Select a newer image
 

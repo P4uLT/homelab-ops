@@ -9,7 +9,7 @@ maintenance, image builds, and machine onboarding.
 | --- | --- |
 | `config/` | `ansible.cfg`, symlinked at `ansible/` for auto-discovery, plus logs, retry files, and project `known_hosts` |
 | `requirements.yml` | Role and collection pins for Galaxy |
-| `inventory/servers/` | Managed machines. `groups.yml` defines the tree and `hosts.yml` defines membership. Workload roots generate inventory fragments for Terraform-created LXC containers |
+| `inventory/servers/` | Managed machines. `groups.yml` defines the tree and `hosts.yml` defines membership. Workload roots generate inventory fragments for Terraform-created LXC containers and VM workloads with the `ansible` capability |
 | `inventory/builders/` | Packer build containers, one host per image |
 | `inventory/*/group_vars/` | Variables beside each inventory. Each group directory contains `vars.yml`, `secrets.sops.yaml`, or both |
 | `playbooks/site.yml` | Server system configuration and opt-in services |

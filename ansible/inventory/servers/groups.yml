@@ -8,7 +8,7 @@ all:
     grp_servers:
       children:
         # Terraform workloads carry their baseline in the image and remain
-        # outside the mutable population. Their root adds one leaf per CT.
+        # outside the mutable population. Their root adds one leaf per workload.
         grp_servers_immutable:
         # Hosts maintained through Ansible.
         grp_servers_mutable:

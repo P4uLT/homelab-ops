@@ -5,7 +5,7 @@
 #
 # One file per node: a shared file would be rewritten by whichever root
 # applied last, and the other node's workloads would disappear from it.
-# Procedures: docs/runbooks/provision-pve-ct.md and clone-vm-template.md.
+# Procedures: docs/runbooks/provision-pve-ct.md and provision-pve-vm.md.
 
 resource "local_file" "ansible_inventory" {
   filename = abspath("${path.root}/../../../ansible/inventory/servers/iac.tf.${local.node}.yml")
