@@ -11,8 +11,9 @@ OpenTofu roots and modules, grouped by provider and target.
 - `proxmox/modules/lxc/`: one running container cloned from a golden image.
   DHCP is the default, with optional static addressing in tfvars.
 - `proxmox/modules/vm/`: one VM booted from an imported QCOW2 image.
-  The Jarvis root excludes VMs from Linux Ansible. See [VM image sources](#vm-image-sources)
-  for download ownership and SSH requirements.
+  The Jarvis root adds Ansible-managed VM workloads to the generated
+  inventory. See [VM image sources](#vm-image-sources) for download ownership
+  and SSH requirements.
 - `bootstrap/`: frozen credential and backend roots. `bootstrap/ovh/` creates
   the state backend and uses local state. `bootstrap/pve/<node>/` creates a
   node's Terraform access chain.
@@ -126,25 +127,35 @@ uses bytes as the base unit for measurements.
 
 ## VM image sources
 
-| Input | Use case | Image owner | Disk import |
+The `vm_images` catalogue in the root's git-ignored tfvars carries every VM
+image source. Each entry declares its firmware, cloud-init capability, and
+ownership. A workload references the entry by label.
+
+| Form | Use case | Image owner | Disk import |
 | --- | --- | --- | --- |
-| `vm_image_downloads` | Install from a published, versioned `.qcow2.xz` archive. Pin its URL and SHA256. PVE downloads and decompresses it into `iso` storage. | OpenTofu | `disk.file_id`, over SSH |
-| `vm_image_files`, `content_type = "iso"` | Reuse an existing `.qcow2.img` in `iso` storage, such as a file retained after a transfer of ownership. | Operator or another tool | `disk.file_id`, over SSH |
-| `vm_image_files`, `content_type = "import"` | Use a verified, decompressed `.qcow2` already available in Import storage. A separate tool can publish it. | Operator or another tool | `disk.import_from`, through the PVE API |
+| Download pin, plain `.qcow2` URL, `import` content | Install from a published cloud QCOW2. Pin its URL and SHA256. PVE downloads and verifies it into Import storage. | OpenTofu | `disk.import_from`, through the PVE API |
+| Download pin, `.qcow2.xz` URL, `iso` content | Install from a published, versioned archive. PVE downloads, verifies, and decompresses it with `zst` into ISO storage. | OpenTofu | `disk.file_id`, over SSH |
+| File entry, `content_type = "iso"` | Reuse an existing `.qcow2.img` in `iso` storage, such as a file retained after a transfer of ownership. | Operator or another tool | `disk.file_id`, over SSH |
+| File entry, `content_type = "import"` | Use a verified, decompressed `.qcow2` already available in Import storage. A separate tool can publish it. | Operator or another tool | `disk.import_from`, through the PVE API |
+
+A `template_id` entry clones an externally owned template. It carries no file
+and no download.
 
 The download itself uses the PVE API. For an `iso` volume, bpg connects to the
 hypervisor over SSH to import and attach the disk. With an `import` volume, PVE
 performs the import through its API. The API token and SSH key are separate
 credentials. See the [bpg compressed-image guide](https://github.com/bpg/terraform-provider-proxmox/blob/v0.116.0/docs/guides/cloud-image.md#create-a-vm-from-a-compressed-cloud-image).
 
-Set `pve_ssh_username` and use a dedicated SSH agent key when an import needs
-SSH. Keep the private key out of tfvars. Leave `pve_ssh_username` unset on
-roots that only use the API. An SSH login with broad privileges isn't limited
-by the API token's permissions.
+The root requires `pve_ssh_username` when a workload references a managed
+download or `iso` content. Use a dedicated SSH agent key and keep the private
+key out of tfvars. Leave `pve_ssh_username` unset on roots that only use the
+API. An SSH login with broad privileges isn't limited by the API token's
+permissions.
 
-Use one image map per label. Removing a VM doesn't remove a managed image.
-Removing its download pin schedules file deletion. Before switching a managed
-file to `vm_image_files`, follow [the image retention runbook](../docs/runbooks/retain-pve-vm-image.md).
+Use one catalogue entry per label. Removing a VM doesn't remove a managed
+image. Removing its download pin schedules file deletion. Before switching a
+managed download to a lookup-only file entry, follow [the image retention
+runbook](../docs/runbooks/retain-pve-vm-image.md).
 A lookup or adoption by filename doesn't verify the existing bytes.
 
 Keep one workload root per PVE node for this workflow. A state split doesn't
@@ -160,8 +171,9 @@ For a fresh Jarvis state with only Home Assistant, set `lxc_workloads = {}`
 and declare one VM. Don't use that configuration against the existing Jarvis
 state, which also manages an LXC workload.
 
-For a fresh install, use the managed `vm_image_downloads` example. PVE
-verifies and decompresses the archive on a new download. If the plan adopts
+For a fresh install, use the managed ISO download example in the tfvars
+template. PVE verifies the archive against its pinned SHA256 and decompresses
+it on a new download. If the plan adopts
 an existing file by name, verify its contents independently before approval.
 Set `pve_ssh_username`
 and load the dedicated key into `ssh-agent` for the disk import. Verify the
