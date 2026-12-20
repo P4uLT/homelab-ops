@@ -15,9 +15,17 @@ locals {
     for workload in values(var.vm_workloads) : workload.image
   ])
 
-  # Keep downloads independent from workloads. Removing a workload must not
-  # delete its reusable pinned image.
-  download_vm_images = var.vm_image_downloads
+  # A download pin owns its lifecycle independently from its consumers.
+  # Removing a workload must not delete its reusable pinned image.
+  download_vm_images = {
+    for label, image in var.vm_images : label => image if image.url != null
+  }
+  external_vm_images = {
+    for label, image in var.vm_images : label => image
+    if image.file_name != null && image.url == null &&
+    contains(local.referenced_vm_image_labels, label)
+  }
+  referenced_vm_images = merge(local.download_vm_images, local.external_vm_images)
 
   # A managed download's file ID is deterministic. Its resource ID is unknown
   # while recreating the source, which would otherwise force VM replacement.
@@ -25,20 +33,21 @@ locals {
     for label, image in local.download_vm_images :
     label => "${image.storage}:iso/${image.file_name}"
   }
-
-  external_vm_images = {
-    for label, image in var.vm_image_files : label => image
-    if contains(local.referenced_vm_image_labels, label)
+  resolved_vm_images = {
+    for label, image in var.vm_images : label => merge(image, {
+      file_id = lookup(local.download_vm_image_file_ids, label, lookup(local.existing_vm_image_file_ids, label, null))
+    })
+    if image.template_id != null ||
+    contains(keys(local.download_vm_images), label) ||
+    contains(keys(local.existing_vm_image_file_ids), label)
   }
-  referenced_vm_images = merge(
-    { for label, image in local.download_vm_images : label => merge(image, { content_type = "iso" }) },
-    { for label, image in local.external_vm_images : label => image },
-  )
   valid_vm_workloads = {
     for name, workload in var.vm_workloads : name => workload
-    if contains(keys(local.download_vm_images), workload.image) ||
-    (contains(keys(local.external_vm_images), workload.image) &&
-    contains(keys(local.existing_vm_image_file_ids), workload.image))
+    if contains(keys(local.resolved_vm_images), workload.image)
+  }
+  ansible_vm_workloads = {
+    for name, workload in local.valid_vm_workloads : name => workload
+    if var.vm_images[workload.image].ansible
   }
 
   managed_workload_ids = concat(

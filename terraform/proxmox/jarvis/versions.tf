@@ -1,5 +1,5 @@
 # The jarvis root. One root per PVE server, named after it. It
-# instantiates the Packer golden images as LXC workloads on the node.
+# provisions LXC workloads, imported appliance VMs, and Linux VM clones.
 
 terraform {
   # Exact pin, in step with the opentofu entry in mise.toml.

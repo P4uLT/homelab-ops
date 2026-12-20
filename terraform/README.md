@@ -250,7 +250,7 @@ The LXC module doesn't set `prevent_destroy`.
 ## Local tests
 
 Run `task tf:test` for mocked LXC and VM module tests.
-After `task tf:init`, run `task tf:test-root-inputs` for the Jarvis input contract.
+After `task tf:init`, run `task tf:test-jarvis` for the Jarvis root contract in an isolated copy.
 Run `task tf:test-pve-bootstrap` to check the clean-node access path.
 Run `task tf:test-truenas` for the Gen8 pool, identity, and export contracts.
 Run `task tf:test-rustfs` for the catalog and Gen8 connection contracts.

@@ -95,14 +95,17 @@ tasks:
       - for: { var: TF_TEST_MODULES, as: MODULE }
         cmd: tofu -chdir="{{.MODULE}}" test {{.CLI_ARGS}}
 
-  test-root-inputs:
-    desc: Test Jarvis input contracts with mock providers. No host contact.
+  # A copy excludes private auto.tfvars and state. Import blocks prevent
+  # loading this root as an alternate test module.
+  test-jarvis:
+    desc: Test the Jarvis root in isolation. No private inputs or host contact.
+    dir: terraform/proxmox
     preconditions:
-      - sh: test -f terraform/proxmox/jarvis/.terraform/modules/modules.json
-        msg: "Run task tf:init before testing the root inputs."
+      - sh: test -d jarvis/.terraform/providers
+        msg: Run task tf:init once to install the root providers.
     cmd: >-
-      tofu -chdir=terraform/proxmox/jarvis test
-      -filter=tests/settings.tftest.hcl {{.CLI_ARGS}}
+      python {{.ROOT_DIR | shellQuote}}/scripts/terraform_root_tests.py
+      {{.CLI_ARGS}}
 
   test-pve-bootstrap:
     desc: Test the PVE access bootstrap with a mock provider. No host contact.

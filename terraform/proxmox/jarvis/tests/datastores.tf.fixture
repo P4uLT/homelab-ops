@@ -1,0 +1,18 @@
+# Framework marks datastores optional, so mocks can't populate that field.
+# Configure synthetic stores in the isolated test copy. No API is queried.
+data "proxmox_datastores" "node" {
+  datastores = [
+    {
+      id        = "local-lvm"
+      node_name = "jarvis"
+      type      = "lvmthin"
+      active    = true
+    },
+    {
+      id        = "NAS"
+      node_name = "jarvis"
+      type      = "nfs"
+      active    = true
+    },
+  ]
+}
