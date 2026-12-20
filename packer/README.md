@@ -8,7 +8,6 @@ Packer templates and recipes for Debian 13 LXC images on Proxmox VE.
 | --- | --- |
 | `templates/proxmox-lxc/` | Plugin pin, source, typed inputs, provisioner, and native manifest |
 | `images/<os>/lxc/<product>.pkrvars.hcl` | Product identity, exact parent, resources, and Ansible target |
-| `templates/proxmox-vm/.gitkeep`, `images/debian-13/vm/.gitkeep` | Reserved VM directories without runnable builders, variables, or tasks |
 | `hosts/jarvis.pkrvars.hcl` | Public storage and bridge facts |
 | `hosts/jarvis.local.pkrvars.hcl` | Ignored connection inputs, mode 600 |
 | `manifests/<build-id>/packer.json` | Ignored native build manifest |
@@ -16,6 +15,10 @@ Packer templates and recipes for Debian 13 LXC images on Proxmox VE.
 Packer loads one backend directory with explicit recipe and node variable files.
 Recipe selectors omit `images/` and `.pkrvars.hcl`: `debian-13/lxc/base` selects
 the base recipe.
+
+VM images don't come from Packer. They start from the official Debian cloud
+image and run through OpenTofu. See
+[Provision a Proxmox VM from a disk image](../docs/runbooks/provision-pve-vm.md).
 
 ## Image contract
 
