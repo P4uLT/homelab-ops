@@ -3,6 +3,11 @@
 # The container build connects through pct exec, which can't reach a VM.
 ansible_connection: ssh
 
+# The shared image plays keep become: false because pct exec already runs as
+# root. The SSH guest lands as the fleet account, so this builder opts back
+# in: the inventory variable overrides the play keyword.
+ansible_become: true
+
 # Packer finds the build guest's IP through the qemu-guest-agent, and the
 # golden template needs the agent for Terraform. Template 9000 already
 # carries it, so the bake only ensures it here.
