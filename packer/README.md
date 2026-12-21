@@ -1,23 +1,30 @@
 # packer/
 
-Packer templates and recipes for Debian 13 LXC images on Proxmox VE.
+Packer templates and recipes for Debian 13 LXC and VM golden images on Proxmox VE.
 
 ## Layout
 
 | Path | Content |
 | --- | --- |
 | `templates/proxmox-lxc/` | Plugin pin, source, typed inputs, provisioner, and native manifest |
+| `templates/proxmox-vm/` | Same shape for the VM backend |
+| `images/<os>/distro.pkrvars.hcl` | Distro facts shared by the VM recipes |
 | `images/<os>/lxc/<product>.pkrvars.hcl` | Product identity, exact parent, resources, and Ansible target |
+| `images/<os>/vm/<product>.pkrvars.hcl` | Product identity, clone source, resources, and Ansible target |
 | `hosts/jarvis.pkrvars.hcl` | Public storage and bridge facts |
+| `hosts/jarvis-vm.pkrvars.hcl` | Public node and bridge facts for the VM backend |
 | `hosts/jarvis.local.pkrvars.hcl` | Ignored connection inputs, mode 600 |
+| `hosts/jarvis-vm.local.pkrvars.hcl` | Ignored connection inputs, mode 600 |
 | `manifests/<build-id>/packer.json` | Ignored native build manifest |
 
 Packer loads one backend directory with explicit recipe and node variable files.
 Recipe selectors omit `images/` and `.pkrvars.hcl`: `debian-13/lxc/base` selects
 the base recipe.
 
-VM images don't come from Packer. They start from the official Debian cloud
-image and run through OpenTofu. See
+The `proxmox-vm` backend builds the VM golden template: it clones a base
+template, bakes it with Ansible, and seals the result as a template. Workload
+VMs still start from the official Debian cloud image and run through
+OpenTofu. See
 [Provision a Proxmox VM from a disk image](../docs/runbooks/provision-pve-vm.md).
 
 ## Image contract

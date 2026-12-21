@@ -2,13 +2,18 @@
 # yaml-language-server: $schema=https://taskfile.dev/schema.json
 version: "3"
 
-# Golden LXC images. Formatting and validation stay offline. Build tasks
+# Golden LXC and VM images. Formatting and validation stay offline. Build tasks
 # contact the selected PVE node and need owner approval.
 
 vars:
-  PKR_BACKENDS: [proxmox-lxc]
+  PKR_BACKENDS: [proxmox-lxc, proxmox-vm]
   PKR_RECIPES:
     sh: find packer/images -mindepth 3 -maxdepth 3 -type f -path '*/lxc/*.pkrvars.hcl' -printf '%P\n' | sed 's/\.pkrvars\.hcl$//' | LC_ALL=C sort
+  PKR_VM_RECIPES:
+    sh: >-
+      find packer/images -mindepth 3 -maxdepth 3 -type f
+      -path '*/vm/*.pkrvars.hcl' -printf '%P\n'
+      | sed 's/\.pkrvars\.hcl$//' | LC_ALL=C sort
 
 tasks:
   fmt:
@@ -33,13 +38,19 @@ tasks:
     dir: packer
     requires:
       vars: [RECIPE]
+    vars:
+      KIND:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f2
+      PATTERN: '{{printf "^[a-z0-9][a-z0-9-]*/%s/[a-z0-9][a-z0-9-]*$" .KIND}}'
     preconditions:
-      - sh: '{{if regexMatch "^[a-z0-9][a-z0-9-]*/lxc/[a-z0-9][a-z0-9-]*$" .RECIPE}}true{{else}}false{{end}}'
-        msg: RECIPE must use the <os>/lxc/<product> format with safe lowercase names.
+      - sh: '{{if or (eq .KIND "lxc") (eq .KIND "vm")}}true{{else}}false{{end}}'
+        msg: RECIPE kind must be lxc or vm.
+      - sh: '{{if regexMatch .PATTERN .RECIPE}}true{{else}}false{{end}}'
+        msg: RECIPE must use the <os>/<kind>/<product> format with safe names.
       - sh: test -f {{printf "images/%s.pkrvars.hcl" .RECIPE | shellQuote}}
         msg: Recipe images/{{.RECIPE}}.pkrvars.hcl doesn't exist.
-      - sh: test -d templates/proxmox-lxc
-        msg: Backend templates/proxmox-lxc doesn't exist.
+      - sh: test -d templates/proxmox-{{.KIND}}
+        msg: Backend templates/proxmox-{{.KIND}} doesn't exist.
 
   check-host:
     internal: true
@@ -55,14 +66,20 @@ tasks:
         msg: Private node file hosts/{{.HOST}}.local.pkrvars.hcl doesn't exist.
 
   validate:
-    desc: Discover and validate every supported LXC recipe offline. Runs init first.
+    desc: Validate every discovered image recipe offline. Runs init first.
     preconditions:
       - sh: test -n {{.PKR_RECIPES | shellQuote}}
         msg: No Packer LXC recipes were found.
+      - sh: test -n {{.PKR_VM_RECIPES | shellQuote}}
+        msg: No Packer VM recipes were found.
     cmds:
       - task: init
       - for: { var: PKR_RECIPES, as: RECIPE }
         task: validate-recipe
+        vars:
+          RECIPE: '{{.RECIPE}}'
+      - for: {var: PKR_VM_RECIPES, as: RECIPE}
+        task: validate-vm-recipe
         vars:
           RECIPE: '{{.RECIPE}}'
 
@@ -86,6 +103,33 @@ tasks:
           -var-file=images/{{.RECIPE}}.pkrvars.hcl
           -var-file=hosts/jarvis.pkrvars.hcl
           templates/proxmox-lxc
+
+  validate-vm-recipe:
+    internal: true
+    dir: packer
+    requires:
+      vars: [RECIPE]
+    vars:
+      DISTRO:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f1
+      MANIFEST_DIR: '{{printf "%s/packer/manifests/validate" .ROOT_DIR}}'
+    cmds:
+      - task: check-recipe
+        vars:
+          RECIPE: '{{.RECIPE}}'
+      - cmd: >-
+          packer validate
+          -var 'pve_host=validate.invalid'
+          -var 'pve_api_token_id=validate@pve!validate'
+          -var 'pve_api_token_secret=***'
+          -var 'build_id=20261012T220000Z-11111111-1111-4111-8111-111111111111'
+          -var 'source_revision=556d114223c949e0bbd55f48c6e106d1bcd7c3b4'
+          -var {{printf "manifest_path=%s/%s/packer.json" .MANIFEST_DIR
+          (replace "/" "-" .RECIPE) | shellQuote}}
+          -var-file=images/{{.DISTRO}}/distro.pkrvars.hcl
+          -var-file=images/{{.RECIPE}}.pkrvars.hcl
+          -var-file=hosts/jarvis-vm.pkrvars.hcl
+          templates/proxmox-vm
 
   build-recipe:
     internal: true
