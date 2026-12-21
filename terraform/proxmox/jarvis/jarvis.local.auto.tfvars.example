@@ -113,8 +113,8 @@ lxc_workloads = {
 #
 # Debian 13 base image: a plain QCOW2 download into import content. The
 # storage must allow the import content type. Import content stores the file
-# as-is, without decompression. The URL is Debian's rolling latest pin; the
-# SHA256 was verified against cloud.debian.org on 2026-12-20.
+# as-is, without decompression. The URL is Debian's rolling release path.
+# The SHA256 was verified against cloud.debian.org on 2026-12-20.
 # vm_images = {
 #   debian-13-base = {
 #     storage      = "<import-enabled-storage>"

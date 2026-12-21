@@ -1,8 +1,11 @@
 # Provision a Proxmox VM from a disk image
 
-Use a workload root that supports external QCOW2 files in Proxmox VE Import
-storage. OpenTofu creates the VM through the Proxmox API. It doesn't manage the
-source file or need SSH for this disk import.
+OpenTofu creates the VM from an entry in the root's `vm_images` catalogue.
+The catalogue offers three sources: a managed download, a verified file on
+storage, or an external template. The catalogue and the workload map live in
+the root's git-ignored tfvars. See
+[VM image sources](../../terraform/README.md#vm-image-sources) for the
+contract and the tfvars template in the same root.
 
 ## Check the workload state
 
@@ -19,17 +22,40 @@ follow [Bootstrap PVE access](bootstrap-pve-access.md).
 
 ## Prepare the image and inputs
 
-1. Verify the publisher's checksum before extracting the QCOW2 archive.
-2. Place the extracted file on a datastore that allows Import content.
-   Verify the stored file against the extracted copy. The workload root checks
-   the filename, not the file's checksum.
-3. Add the exact filename and datastore to `vm_image_files`. Set
-   `content_type = "import"`. Reference the image label from `vm_workloads`.
-4. Choose an unused VM ID. Keep the workload map key stable after creation.
-   Check that the target disk and firmware datastores and network bridge exist.
-5. Keep existing workload declarations unchanged when adding a VM to an
+1. Confirm the target storage allows the content type the catalogue entry
+   declares. Stock Proxmox VE storage doesn't enable `import` content by
+   default. Enable it on the node before planning.
+2. Add the image to `vm_images` in the git-ignored tfvars.
+   - File form: `file_name`, `storage`, and `content_type`. The `import`
+     type accepts generic cloud names such as `debian-13-generic-amd64.qcow2`.
+     The `iso` type requires a versioned `<name>-<ver>.qcow2.img` name.
+   - Download form: add `url` and `sha256` to the file fields. Set both or
+     neither. A plain `.qcow2` URL goes into `import` content. A `.qcow2.xz`
+     URL goes into `iso` content, and PVE decompresses it with `zst`.
+3. Verify the publisher's checksum before you rely on a file-form image. The
+   workload root checks the filename, not the file's checksum. A managed
+   download verifies its own `sha256` pin when it arrives.
+4. Add the workload to `vm_workloads` and reference the catalogue label in
+   `image`. Choose an unused VM ID. Keep the workload map key stable after
+   creation. Check that the target disk and firmware datastores and network
+   bridge exist.
+5. Give a cloud-init image an `initialization` block: a username, SSH public
+   keys, and DHCP or a static IPv4 address. The username can't be `root`.
+   Use the fleet account with key-only sudo access.
+6. Set `ansible = true` on the catalogue entry when the guest joins the
+   Ansible software layer. The root then writes the workload into the
+   generated fleet inventory, and Ansible reaches it as the `admin` account
+   with the `fleet_account` role.
+7. Set `pve_ssh_username` and load a dedicated key into `ssh-agent` when a
+   workload references a managed download or `iso` content. Keep the private
+   key out of tfvars.
+8. Keep existing workload declarations unchanged when adding a VM to an
    existing state. If you're replacing a service, verify its backup and any
    required recovery key outside the node before erasing its old disks.
+
+Retired inputs fail the plan. The maps `vm_image_downloads`, `vm_image_files`,
+and `vm_clones` trigger `Retired VM input maps aren't supported. Migrate image
+maps to vm_images and vm_clones to vm_workloads before planning.`
 
 ## Review and apply
 

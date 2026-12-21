@@ -16,9 +16,10 @@ the actual image label in the state address. Don't use the PVE access root.
 2. Confirm the backend is the Jarvis workload state. Record its current bucket
    object version or preserve an encrypted state copy and its decryption material.
 3. Verify the file and its provenance on Proxmox. In `jarvis.local.auto.tfvars`,
-   move the `haos` entry from `vm_image_downloads` to `vm_image_files`. Keep its
-   label, filename, storage, and content type. Omitted `content_type` means
-   `iso`. Keep the VM's `image` reference and all workload settings unchanged.
+   edit the `haos` entry inside `vm_images`. Keep its label, filename,
+   storage, and content type, and remove its `url` and `sha256` pins. Omitted
+   `content_type` means `iso`. Keep the VM's `image` reference and all
+   workload settings unchanged.
 4. Run `task tf:proxmox-jarvis-plan`. Expect only the managed download to be planned for
    deletion. **Don't apply that plan.** Stop if it schedules any other action.
 
@@ -49,9 +50,9 @@ Keep locking enabled. This removes the state binding without deleting the file.
    isn't replaced. Otherwise, check the file directly in PVE storage. OpenTofu
    doesn't look up an unreferenced image. Don't apply the earlier plan.
    Stop if the new plan proposes any change.
-2. If you need to return the image to OpenTofu management, restore the managed
-   download declaration and remove the external reference. Review a plan that
-   adopts the verified existing file without replacing it or changing the VM.
+2. If you need to return the image to OpenTofu management, restore the `url`
+   and `sha256` pins on the catalogue entry. Review a plan that adopts the
+   verified existing file without replacing it or changing the VM.
 
 See [Recover Terraform state](recover-tf-state.md) if the state itself needs
 recovery. Restoring state doesn't restore a deleted file.
