@@ -142,6 +142,22 @@ tasks:
       BUILD_ID: '{{.BUILD_TIMESTAMP}}-{{uuid}}'
       SOURCE_REVISION:
         sh: git rev-parse HEAD
+      KIND:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f2
+      DISTRO:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f1
+      # The VM source block is proxmox-clone, the LXC one proxmox-lxc.
+      ONLY_TARGET: >-
+        {{- if eq .KIND "vm" -}}
+        proxmox-clone.image
+        {{- else -}}
+        proxmox-lxc.image
+        {{- end -}}
+      # The VM recipe splits its facts across the distro and product files.
+      DISTRO_VAR_FILE: >-
+        {{- if eq .KIND "vm" -}}
+        {{ printf " -var-file=images/%s/distro.pkrvars.hcl" .DISTRO }}
+        {{- end -}}
     cmds:
       - task: check-recipe
         vars:
@@ -149,15 +165,15 @@ tasks:
       - cmd: mkdir -p manifests/{{.BUILD_ID}}
       - cmd: >-
           packer build
-          -only=proxmox-lxc.image
+          -only={{.ONLY_TARGET}}
           -var-file=hosts/{{.HOST}}.pkrvars.hcl
           -var-file=hosts/{{.HOST}}.local.pkrvars.hcl
-          -var-file=images/{{.RECIPE}}.pkrvars.hcl
+          -var-file=images/{{.RECIPE}}.pkrvars.hcl{{.DISTRO_VAR_FILE}}
           -var build_id={{.BUILD_ID | shellQuote}}
           -var source_revision={{.SOURCE_REVISION | shellQuote}}
           -var {{printf "manifest_path=%s/packer/manifests/%s/packer.json" .ROOT_DIR .BUILD_ID | shellQuote}}
           {{.CLI_ARGS}}
-          templates/proxmox-lxc
+          templates/proxmox-{{.KIND}}
 
   build:
     desc: Build one image recipe on one PVE node. Owner approval required.

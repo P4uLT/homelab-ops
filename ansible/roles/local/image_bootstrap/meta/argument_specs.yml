@@ -7,3 +7,7 @@ argument_specs:
         type: str
         description: The expected build container identifier supplied by Packer.
         required: true
+      image_bootstrap_verify_hostname:
+        type: bool
+        description: Verify the guest hostname matches the build identifier.
+        default: true

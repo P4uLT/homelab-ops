@@ -31,6 +31,7 @@ Check mode can change a node.
 ## Images and workloads
 
 - [Build and qualify golden images](build-base-image.md)
+- [Create the Proxmox VM base template](create-pve-vm-template.md): the VM 9000 clone source.
 - [Provision an LXC workload](provision-pve-ct.md)
 - [Provision a Proxmox VM from a disk image](provision-pve-vm.md)
 - [Keep a Proxmox VM image outside Terraform management](retain-pve-vm-image.md)

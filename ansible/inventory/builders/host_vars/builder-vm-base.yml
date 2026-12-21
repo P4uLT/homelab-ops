@@ -1,0 +1,17 @@
+---
+# The VM bake reaches the build guest over SSH through the Packer relay.
+# The container build connects through pct exec, which can't reach a VM.
+ansible_connection: ssh
+
+# Packer finds the build guest's IP through the qemu-guest-agent, and the
+# golden template needs the agent for Terraform. Template 9000 already
+# carries it, so the bake only ensures it here.
+apt_packages:
+  - curl
+  - ca-certificates
+  - qemu-guest-agent
+
+# The container build names its guest builder-<vmid>, and the bootstrap role
+# checks that hostname. A VM guest has no fixed hostname, so this builder
+# relaxes the identity gate. The relay and the live build prove targeting.
+image_bootstrap_verify_hostname: false

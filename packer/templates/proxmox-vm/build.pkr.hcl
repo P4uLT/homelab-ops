@@ -3,7 +3,8 @@ build {
 
   # The bake reaches the build guest through the Packer communicator proxy.
   # The builder inventory carries the connection facts as extra variables,
-  # the way the LXC bake does.
+  # the way the LXC bake does. The relay address and the custom inventory
+  # compose only on a live build, so the first VM build confirms the handoff.
   provisioner "ansible" {
     command             = "${local.repository_root}/ansible/.venv/bin/ansible-playbook"
     playbook_file       = "${local.repository_root}/ansible/playbooks/image.yml"
