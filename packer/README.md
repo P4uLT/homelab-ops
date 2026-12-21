@@ -27,6 +27,28 @@ VMs still start from the official Debian cloud image and run through
 OpenTofu. See
 [Provision a Proxmox VM from a disk image](../docs/runbooks/provision-pve-vm.md).
 
+## VM golden flow
+
+The VM chain runs five steps. Each step owns one tool.
+
+| Step | Owner | Result |
+| --- | --- | --- |
+| 1. Base template | One-time manual `qm` import | Template 9000, the clone source |
+| 2. Golden build | `task packer:build` | A versioned golden template |
+| 3. Qualification | Two throwaway clones | A qualified version |
+| 4. Template selection | Root tfvars | The `template_id` the workload clones |
+| 5. Workload VM | OpenTofu | A VM cloned from the golden |
+
+Step 1 has no recurring tool.
+[Create the Proxmox VM base template](../docs/runbooks/create-pve-vm-template.md)
+walks the manual `qm` commands and the guest-agent bootstrap.
+Step 2 bakes the clone with Ansible and seals the template.
+The manifest records the version and template ID that step 4 pins.
+Step 3 follows the qualification pattern in
+[Build and qualify the golden images](../docs/runbooks/build-base-image.md).
+VM qualification has no runbook yet.
+Step 5 follows [Provision a Proxmox VM from a disk image](../docs/runbooks/provision-pve-vm.md).
+
 ## Image contract
 
 | Recipe | Cores | Memory | Root filesystem | Compatibility container ID |
