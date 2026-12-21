@@ -38,12 +38,12 @@ resource "proxmox_download_file" "vm_image" {
 
   node_name               = local.node
   datastore_id            = each.value.storage
-  content_type            = "iso"
+  content_type            = each.value.content_type
   url                     = each.value.url
   file_name               = each.value.file_name
   checksum                = each.value.sha256
   checksum_algorithm      = "sha256"
-  decompression_algorithm = "zst"
+  decompression_algorithm = endswith(each.value.url, ".xz") ? "zst" : null
   overwrite               = false
   overwrite_unmanaged     = false
 

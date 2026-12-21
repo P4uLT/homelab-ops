@@ -172,3 +172,76 @@ run "an_unreferenced_external_file_stays_unmanaged" {
     error_message = "An unused external file must not acquire Terraform ownership."
   }
 }
+
+# A successful download plan targets the inventory: the datastore mock can't
+# report content types, so the assertions resource stays outside the plan graph.
+run "import_download_pin_resolves_to_an_import_file_id" {
+  command = plan
+  plan_options {
+    target = [local_file.ansible_inventory]
+  }
+  variables {
+    # The root validation requires the SSH login for any download image.
+    pve_ssh_username = "fixture"
+    vm_images = {
+      debian = {
+        storage      = "local"
+        file_name    = "debian-13-generic-amd64.qcow2"
+        content_type = "import"
+        url          = "https://fixture.invalid/debian-13-generic-amd64.qcow2"
+        sha256       = "0000000000000000000000000000000000000000000000000000000000000000"
+        cloud_init   = true
+        ansible      = true
+      }
+    }
+    vm_workloads = {
+      debian-base = {
+        id    = 1001
+        image = "debian"
+        initialization = {
+          username = "admin"
+          ssh_keys = ["ssh-ed25519 AAAA"]
+        }
+      }
+    }
+  }
+  assert {
+    condition = (
+      local.download_vm_image_file_ids["debian"] == "local:import/debian-13-generic-amd64.qcow2" &&
+      local.resolved_vm_images["debian"].file_id == "local:import/debian-13-generic-amd64.qcow2" &&
+      strcontains(local_file.ansible_inventory.content, "debian-base:")
+    )
+    error_message = "An import download must resolve to a datastore:import/name.qcow2 file ID and join the inventory."
+  }
+}
+
+run "import_download_rejects_a_compressed_url" {
+  command = plan
+  variables {
+    vm_images = {
+      debian = {
+        storage      = "local"
+        file_name    = "debian-13-generic-amd64.qcow2"
+        content_type = "import"
+        url          = "https://fixture.invalid/debian-13-generic-amd64.qcow2.xz"
+        sha256       = "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  }
+  expect_failures = [var.vm_images]
+}
+
+run "iso_download_rejects_a_plain_qcow2_url" {
+  command = plan
+  variables {
+    vm_images = {
+      haos = {
+        storage   = "local"
+        file_name = "haos-18.3.qcow2.img"
+        url       = "https://fixture.invalid/haos-18.3.qcow2"
+        sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  }
+  expect_failures = [var.vm_images]
+}
