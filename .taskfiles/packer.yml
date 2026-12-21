@@ -186,9 +186,15 @@ tasks:
       - task: check-host
         vars:
           HOST: '{{.HOST}}'
+      # Build flags go to packer build only. Clear the inherited CLI_ARGS
+      # so the setup tasks don't receive them.
       - task: init
+        vars:
+          CLI_ARGS: ''
       - task: :ansible:deps
       - task: :ansible:galaxy
+        vars:
+          CLI_ARGS: ''
       - task: build-recipe
         vars:
           RECIPE: '{{.RECIPE}}'
@@ -206,9 +212,15 @@ tasks:
       - task: check-host
         vars:
           HOST: '{{.HOST}}'
+      # Build flags go to packer build only. Clear the inherited CLI_ARGS
+      # so the setup tasks don't receive them.
       - task: init
+        vars:
+          CLI_ARGS: ''
       - task: :ansible:deps
       - task: :ansible:galaxy
+        vars:
+          CLI_ARGS: ''
       - for: { var: PKR_RECIPES, as: RECIPE }
         task: build-recipe
         vars:
