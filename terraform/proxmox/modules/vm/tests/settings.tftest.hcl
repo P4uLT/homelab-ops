@@ -1,12 +1,12 @@
 mock_provider "proxmox" {}
 
 variables {
-  node          = "fixture"
-  storage       = "local-lvm"
-  bridge        = "vmbr0"
-  id            = 1001
-  name          = "fixture-settings"
-  image_file_id = "local:iso/haos_ova-18.3.qcow2.img"
+  node    = "fixture"
+  storage = "local-lvm"
+  bridge  = "vmbr0"
+  id      = 1001
+  name    = "fixture-settings"
+  image   = { file_id = "local:iso/haos_ova-18.3.qcow2.img" }
 }
 
 run "empty_and_null_object_fields_keep_defaults" {

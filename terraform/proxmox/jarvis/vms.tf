@@ -1,20 +1,21 @@
-# One imported-image VM per map entry. VM workloads stay outside the LXC
-# inventory.
+# Every VM selects a catalogue image, regardless of its publisher or format.
+# The image entry carries firmware and capabilities; the workload keeps the
+# rich hardware settings and may override the image firmware.
 module "vm" {
   source   = "../modules/vm"
   for_each = local.valid_vm_workloads
 
-  id   = each.value.id
-  name = each.key
-  image_file_id = contains(keys(local.download_vm_images), each.value.image) ? (
-    local.download_vm_image_file_ids[each.value.image]
-  ) : local.existing_vm_image_file_ids[each.value.image]
+  id    = each.value.id
+  name  = each.key
+  image = local.resolved_vm_images[each.value.image]
+
+  initialization = each.value.initialization
 
   node    = local.node
   storage = local.storage
   bridge  = local.bridge
 
-  bios                = each.value.bios
+  bios                = each.value.bios != null ? each.value.bios : local.resolved_vm_images[each.value.image].bios
   machine             = each.value.machine
   boot_order          = each.value.boot_order
   scsi_hardware       = each.value.scsi_hardware

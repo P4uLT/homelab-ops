@@ -22,6 +22,16 @@ resource "proxmox_virtual_environment_vm" "this" {
   timeout_start_vm    = var.timeouts.start_vm
   timeout_stop_vm     = var.timeouts.stop_vm
 
+  dynamic "clone" {
+    for_each = var.image.template_id == null ? [] : [var.image.template_id]
+    content {
+      node_name    = var.node
+      vm_id        = clone.value
+      datastore_id = var.storage
+      full         = true
+    }
+  }
+
   agent {
     enabled = var.agent.enabled
     type    = var.agent.type
@@ -29,11 +39,11 @@ resource "proxmox_virtual_environment_vm" "this" {
     trim    = var.agent.trim
 
     dynamic "wait_for_ip" {
-      for_each = var.agent.wait_for_ip == null ? [] : [var.agent.wait_for_ip]
+      for_each = var.image.cloud_init || var.agent.wait_for_ip != null ? [true] : []
       content {
-        disabled = wait_for_ip.value.disabled
-        ipv4     = wait_for_ip.value.ipv4
-        ipv6     = wait_for_ip.value.ipv6
+        disabled = var.agent.wait_for_ip == null ? false : var.agent.wait_for_ip.disabled
+        ipv4     = var.image.cloud_init ? true : var.agent.wait_for_ip.ipv4
+        ipv6     = var.agent.wait_for_ip == null ? false : var.agent.wait_for_ip.ipv6
       }
     }
   }
@@ -54,8 +64,8 @@ resource "proxmox_virtual_environment_vm" "this" {
 
   disk {
     datastore_id = coalesce(var.disk.datastore_id, var.storage)
-    file_id      = strcontains(var.image_file_id, ":iso/") ? var.image_file_id : null
-    import_from  = strcontains(var.image_file_id, ":import/") ? var.image_file_id : null
+    file_id      = var.image.file_id == null ? null : (strcontains(var.image.file_id, ":iso/") ? var.image.file_id : null)
+    import_from  = var.image.file_id == null ? null : (strcontains(var.image.file_id, ":import/") ? var.image.file_id : null)
     interface    = var.disk.interface
     size         = var.disk.size
     file_format  = var.disk.file_format
@@ -86,12 +96,32 @@ resource "proxmox_virtual_environment_vm" "this" {
   }
 
   dynamic "efi_disk" {
-    for_each = var.efi_disk.enabled ? [var.efi_disk] : []
+    for_each = var.efi_disk.enabled && var.bios == "ovmf" ? [var.efi_disk] : []
     content {
       datastore_id      = coalesce(efi_disk.value.datastore_id, var.storage)
       file_format       = efi_disk.value.file_format
       type              = efi_disk.value.type
       pre_enrolled_keys = efi_disk.value.pre_enrolled_keys
+    }
+  }
+
+  dynamic "initialization" {
+    for_each = var.initialization == null ? [] : [var.initialization]
+    content {
+      datastore_id = var.storage
+      interface    = "ide0"
+
+      ip_config {
+        ipv4 {
+          address = initialization.value.ipv4.address
+          gateway = initialization.value.ipv4.gateway
+        }
+      }
+
+      user_account {
+        username = initialization.value.username
+        keys     = sensitive(initialization.value.ssh_keys)
+      }
     }
   }
 

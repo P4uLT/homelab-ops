@@ -1,12 +1,12 @@
 mock_provider "proxmox" {}
 
 variables {
-  node          = "fixture"
-  storage       = "local-lvm"
-  bridge        = "vmbr0"
-  id            = 1001
-  name          = "fixture-haos"
-  image_file_id = "local:iso/haos_ova-18.3.qcow2.img"
+  node    = "fixture"
+  storage = "local-lvm"
+  bridge  = "vmbr0"
+  id      = 1001
+  name    = "fixture-haos"
+  image   = { file_id = "local:iso/haos_ova-18.3.qcow2.img" }
 }
 
 run "unknown_bios_is_rejected" {
@@ -137,14 +137,14 @@ run "invalid_vlan_is_rejected" {
 
 run "non_qcow2_image_is_rejected" {
   command = plan
-  variables { image_file_id = "local:iso/haos.img" }
-  expect_failures = [var.image_file_id]
+  variables { image = { file_id = "local:iso/haos.img" } }
+  expect_failures = [var.image]
 }
 
 run "compressed_image_is_rejected" {
   command = plan
-  variables { image_file_id = "local:import/haos_ova-18.3.qcow2.xz" }
-  expect_failures = [var.image_file_id]
+  variables { image = { file_id = "local:import/haos_ova-18.3.qcow2.xz" } }
+  expect_failures = [var.image]
 }
 
 run "additional_disk_interface_cannot_use_boot_slot" {

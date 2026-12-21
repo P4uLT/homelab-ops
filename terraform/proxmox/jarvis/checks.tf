@@ -24,6 +24,15 @@ locals {
 resource "terraform_data" "assertions" {
   lifecycle {
     precondition {
+      condition = (
+        var.vm_image_downloads == null &&
+        var.vm_image_files == null &&
+        var.vm_clones == null
+      )
+      error_message = "Retired VM input maps aren't supported. Migrate image maps to vm_images and vm_clones to vm_workloads before planning."
+    }
+
+    precondition {
       condition = alltrue([
         for id in local.required_datastores :
         anytrue([
@@ -42,15 +51,9 @@ resource "terraform_data" "assertions" {
     precondition {
       condition = alltrue([
         for workload in values(var.vm_workloads) :
-        contains(keys(var.vm_image_downloads), workload.image) !=
-        contains(keys(var.vm_image_files), workload.image)
+        contains(keys(var.vm_images), workload.image)
       ])
-      error_message = "Every VM workload must reference exactly one managed download or external image label."
-    }
-
-    precondition {
-      condition     = length(setintersection(toset(keys(var.vm_image_downloads)), toset(keys(var.vm_image_files)))) == 0
-      error_message = "An image label can't be both Terraform-managed and externally managed."
+      error_message = "Every VM workload must reference an existing vm_images label."
     }
 
     precondition {
@@ -59,10 +62,16 @@ resource "terraform_data" "assertions" {
     }
 
     precondition {
-      condition = alltrue([
-        for name in keys(var.vm_workloads) : !contains(keys(var.lxc_workloads), name)
-      ])
+      condition     = length(setintersection(toset(keys(var.lxc_workloads)), toset(keys(var.vm_workloads)))) == 0
       error_message = "LXC and VM workload names must be unique across this node."
+    }
+
+    precondition {
+      condition = alltrue([
+        for image in values(var.vm_images) :
+        image.template_id == null ? true : !contains(local.managed_workload_ids, image.template_id)
+      ])
+      error_message = "Clone templates can't reuse a managed workload ID."
     }
 
     precondition {

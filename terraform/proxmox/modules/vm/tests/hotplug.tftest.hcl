@@ -1,12 +1,12 @@
 mock_provider "proxmox" {}
 
 variables {
-  node          = "fixture"
-  storage       = "local-lvm"
-  bridge        = "vmbr0"
-  id            = 1001
-  name          = "fixture-hotplug"
-  image_file_id = "local:iso/haos_ova-18.3.qcow2.img"
+  node    = "fixture"
+  storage = "local-lvm"
+  bridge  = "vmbr0"
+  id      = 1001
+  name    = "fixture-hotplug"
+  image   = { file_id = "local:iso/haos_ova-18.3.qcow2.img" }
 }
 
 run "default_hotplug_preserves_pve_features" {

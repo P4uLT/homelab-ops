@@ -9,8 +9,7 @@ variables {
   pve_api_token    = "fixture@pve!test=fixture"
   pve_ssh_username = "fixture"
   lxc_workloads    = {}
-  vm_image_files   = {}
-  vm_image_downloads = {
+  vm_images = {
     fixture = {
       url       = "https://example.invalid/fixture-1.0.qcow2.xz"
       sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -83,9 +82,8 @@ run "haos_profile_uses_import_content_without_ssh_or_lxc" {
     target = [local_file.ansible_inventory]
   }
   variables {
-    pve_ssh_username   = null
-    vm_image_downloads = {}
-    vm_image_files = {
+    pve_ssh_username = null
+    vm_images = {
       haos = { storage = "local", content_type = "import", file_name = "haos-18.3.qcow2" }
     }
     vm_workloads = { home-assistant = { id = 1001, image = "haos" } }
@@ -93,7 +91,7 @@ run "haos_profile_uses_import_content_without_ssh_or_lxc" {
   assert {
     condition = (
       length(var.lxc_workloads) == 0 && var.pve_ssh_username == null &&
-      var.vm_image_files["haos"].content_type == "import" &&
+      var.vm_images["haos"].content_type == "import" &&
       var.vm_workloads["home-assistant"].protection &&
       var.vm_workloads["home-assistant"].prevent_destroy
     )
@@ -105,21 +103,20 @@ run "external_import_rejects_an_iso_filename" {
   command = plan
 
   variables {
-    vm_image_files = {
+    vm_images = {
       fixture = { storage = "local", content_type = "import", file_name = "fixture-1.0.qcow2.img" }
     }
   }
 
-  expect_failures = [var.vm_image_files]
+  expect_failures = [var.vm_images]
 }
 
 run "existing_iso_image_also_requires_ssh" {
   command = plan
 
   variables {
-    pve_ssh_username   = null
-    vm_image_downloads = {}
-    vm_image_files = {
+    pve_ssh_username = null
+    vm_images = {
       fixture = { storage = "local", file_name = "fixture-1.0.qcow2.img" }
     }
     vm_workloads = { fixture = { id = 1001, image = "fixture" } }

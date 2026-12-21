@@ -298,13 +298,57 @@ variable "os_type" {
   }
 }
 
-variable "image_file_id" {
-  description = "Decompressed QCOW2 image ID. Import volumes use the API; ISO volumes use SSH."
-  type        = string
+variable "image" {
+  description = "Resolved image source and cloud-init capability, independent of its publisher."
+  type = object({
+    file_id     = optional(string)
+    template_id = optional(number)
+    cloud_init  = optional(bool, false)
+  })
+  nullable = false
 
   validation {
-    condition     = can(regex("^[A-Za-z0-9_-]+:(iso/[A-Za-z0-9_.-]+[.]qcow2[.]img|import/[A-Za-z0-9_.-]+[.]qcow2)$", var.image_file_id))
-    error_message = "image_file_id must identify a decompressed datastore:import/name.qcow2 or datastore:iso/name.qcow2.img image."
+    condition = (
+      (var.image.file_id != null) != (var.image.template_id != null) &&
+      (var.image.file_id == null ? true : can(regex("^[A-Za-z0-9_-]+:(iso/[A-Za-z0-9_.-]+[.]qcow2[.]img|import/[A-Za-z0-9_.-]+[.]qcow2)$", var.image.file_id))) &&
+      (var.image.template_id == null ? true : (
+        var.image.template_id == floor(var.image.template_id) &&
+        var.image.template_id >= 100 && var.image.template_id <= 999999999 &&
+        var.image.template_id != var.id
+      ))
+    )
+    error_message = "An image needs exactly one decompressed datastore:import/name.qcow2 or datastore:iso/name.qcow2.img file ID, or an external template ID."
+  }
+}
+
+variable "initialization" {
+  description = "Per-VM account and networking for a cloud-init capable image."
+  type = object({
+    username = string
+    ssh_keys = list(string)
+    ipv4 = optional(object({
+      address = optional(string, "dhcp")
+      gateway = optional(string)
+    }), {})
+  })
+  default = null
+
+  validation {
+    condition = var.initialization == null ? !var.image.cloud_init : (
+      var.image.cloud_init &&
+      var.initialization.username != "root" &&
+      can(regex("^[a-z_][a-z0-9_-]{0,31}$", var.initialization.username)) &&
+      length(var.initialization.ssh_keys) > 0 &&
+      alltrue([
+        for key in var.initialization.ssh_keys :
+        can(regex("^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp(256|384|521)) [A-Za-z0-9+/=]+( [^\\r\\n]*)?$", key))
+      ]) &&
+      (var.initialization.ipv4.address == "dhcp" ? var.initialization.ipv4.gateway == null : (
+        can(cidrnetmask(var.initialization.ipv4.address)) &&
+        (var.initialization.ipv4.gateway == null ? true : can(cidrnetmask("${var.initialization.ipv4.gateway}/32")))
+      ))
+    )
+    error_message = "Cloud-init images require a nonroot account, public keys, and DHCP without a gateway or a valid IPv4 CIDR."
   }
 }
 

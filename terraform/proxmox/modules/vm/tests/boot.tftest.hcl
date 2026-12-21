@@ -1,12 +1,12 @@
 mock_provider "proxmox" {}
 
 variables {
-  node          = "fixture"
-  storage       = "local-lvm"
-  bridge        = "vmbr0"
-  id            = 1001
-  name          = "fixture-haos"
-  image_file_id = "local:iso/haos_ova-18.3.qcow2.img"
+  node    = "fixture"
+  storage = "local-lvm"
+  bridge  = "vmbr0"
+  id      = 1001
+  name    = "fixture-haos"
+  image   = { file_id = "local:iso/haos_ova-18.3.qcow2.img" }
 }
 
 run "haos_boots_from_imported_disk_with_persistent_uefi" {
@@ -21,7 +21,7 @@ run "haos_boots_from_imported_disk_with_persistent_uefi" {
   }
   assert {
     condition = (
-      try(proxmox_virtual_environment_vm.this.disk[0].file_id == var.image_file_id, false) &&
+      try(proxmox_virtual_environment_vm.this.disk[0].file_id == var.image.file_id, false) &&
       proxmox_virtual_environment_vm.this.disk[0].import_from == null &&
       try(proxmox_virtual_environment_vm.this.disk[0].interface == "scsi0", false) &&
       try(proxmox_virtual_environment_vm.this.disk[0].size == 64, false) &&
@@ -52,16 +52,41 @@ run "haos_uses_native_import_for_an_import_volume" {
   command = plan
 
   variables {
-    image_file_id = "local:import/haos_ova-18.3.qcow2"
+    image = { file_id = "local:import/haos_ova-18.3.qcow2" }
   }
 
   assert {
     condition = (
       proxmox_virtual_environment_vm.this.disk[0].file_id == null &&
-      proxmox_virtual_environment_vm.this.disk[0].import_from == var.image_file_id &&
+      proxmox_virtual_environment_vm.this.disk[0].import_from == var.image.file_id &&
       proxmox_virtual_environment_vm.this.protection
     )
     error_message = "An Import volume must use the API disk path and keep VM protection."
+  }
+}
+
+run "cloud_init_image_waits_for_the_guest_ipv4_address" {
+  command = plan
+  variables {
+    image = {
+      file_id    = "local:iso/debian-13-base.qcow2.img"
+      cloud_init = true
+    }
+    initialization = {
+      username = "admin"
+      ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
+    }
+  }
+
+  assert {
+    condition = (
+      length(proxmox_virtual_environment_vm.this.clone) == 0 &&
+      proxmox_virtual_environment_vm.this.disk[0].file_id == var.image.file_id &&
+      proxmox_virtual_environment_vm.this.agent[0].wait_for_ip[0].ipv4 &&
+      !proxmox_virtual_environment_vm.this.agent[0].wait_for_ip[0].ipv6 &&
+      length(proxmox_virtual_environment_vm.this.initialization) == 1
+    )
+    error_message = "A cloud-init image must wait for the guest address and initialize identity."
   }
 }
 

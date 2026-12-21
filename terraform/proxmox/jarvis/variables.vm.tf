@@ -1,9 +1,10 @@
 variable "vm_workloads" {
   description = "Imported-image VMs, keyed by VM name. Source: jarvis.local.auto.tfvars, git-ignored."
   type = map(object({
-    id                  = number
-    image               = string
-    bios                = optional(string, "ovmf")
+    id    = number
+    image = string
+    # Null firmware follows the catalogue image's bios.
+    bios                = optional(string)
     machine             = optional(string)
     boot_order          = optional(list(string))
     scsi_hardware       = optional(string, "virtio-scsi-single")
@@ -76,11 +77,19 @@ variable "vm_workloads" {
     }), {})
     protection      = optional(bool, true)
     prevent_destroy = optional(bool, true)
-    description     = optional(string, "Managed by Terraform (homelab-ops)")
-    tags            = optional(list(string), ["terraform"])
-    os_type         = optional(string, "l26")
-    started         = optional(bool, true)
-    start_on_boot   = optional(bool, true)
+    initialization = optional(object({
+      username = string
+      ssh_keys = list(string)
+      ipv4 = optional(object({
+        address = optional(string, "dhcp")
+        gateway = optional(string)
+      }), {})
+    }))
+    description   = optional(string, "Managed by Terraform (homelab-ops)")
+    tags          = optional(list(string), ["terraform"])
+    os_type       = optional(string, "l26")
+    started       = optional(bool, true)
+    start_on_boot = optional(bool, true)
     startup = optional(object({
       order      = number
       up_delay   = optional(number)
@@ -124,11 +133,24 @@ variable "vm_workloads" {
   validation {
     condition = var.pve_ssh_username != null || !anytrue([
       for workload in values(var.vm_workloads) :
-      contains(keys(var.vm_image_downloads), workload.image) ||
-      try(var.vm_image_files[workload.image].content_type == "iso", false) ||
-      anytrue([for disk in workload.additional_disks : disk.file_id != null])
+      try(
+        var.vm_images[workload.image].url != null ||
+        (var.vm_images[workload.image].template_id == null &&
+        var.vm_images[workload.image].content_type == "iso") ||
+        anytrue([for disk in workload.additional_disks : disk.file_id != null]),
+        false
+      )
     ])
     error_message = "VM disks using file_id require pve_ssh_username and a loaded ssh-agent key."
+  }
+
+  validation {
+    condition = alltrue([
+      for name, workload in var.vm_workloads :
+      try(var.vm_images[workload.image].ansible, false) ?
+      can(regex("^[a-z0-9][a-z0-9-]{0,62}$", name)) : true
+    ])
+    error_message = "Ansible-managed VM names must be lowercase hostname labels of at most 63 characters."
   }
 
   validation {
