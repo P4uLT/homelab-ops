@@ -36,8 +36,8 @@ OpenTofu roots and modules, grouped by provider and target.
   permissions and file shares. The Gen8 root calls it once per entry in `datasets`.
 - `talos-lab/` (planned): discovery VMs only. Production Talos nodes use bare metal outside Terraform.
 
-An LXC apply writes `ansible/inventory/servers/iac.tf.<node>.yml` with the
-hostname and container ID, without an address. Workloads join
+A workload apply writes `ansible/inventory/servers/iac.tf.<node>.yml` with
+the hostname and VM or container ID, without an address. Workloads join
 `grp_servers_immutable` through `grp_servers_immutable_<host>` leaves.
 Leaf names repeat the parent name and replace hyphens with underscores.
 
