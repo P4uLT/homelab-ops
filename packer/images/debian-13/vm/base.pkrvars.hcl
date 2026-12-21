@@ -9,6 +9,5 @@ clone_vm_id   = 9000
 build_vmid    = 9001
 vm_memory     = 2048
 vm_cores      = 2
-vm_disk_size  = "8G"
 vm_cpu_type   = "x86-64-v2-AES"
 ansible_limit = "builder-vm-base"

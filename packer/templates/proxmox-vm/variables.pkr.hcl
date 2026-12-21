@@ -45,13 +45,13 @@ variable "pve_task_timeout" {
 variable "artifact_storage" {
   type        = string
   default     = "local-lvm"
-  description = "Storage that holds the golden template disk."
+  description = "Storage that holds the golden template's Cloud-Init drive."
 }
 
 variable "artifact_content" {
   type        = string
   default     = "images"
-  description = "Content type the golden template storage must carry. PVE enforces it on the storage, not in Packer."
+  description = "Content type both the source boot disk storage and the output Cloud-Init storage must carry. PVE enforces it on the storage, not in Packer."
 }
 
 variable "clone_vm_id" {
@@ -95,22 +95,6 @@ variable "vm_cpu_type" {
   description = "CPU type the builder emulates."
 }
 
-variable "vm_disk_type" {
-  type        = string
-  default     = "scsi"
-  description = "Disk bus type for the golden template disk."
-}
-
-variable "vm_disk_size" {
-  type        = string
-  description = "Disk size with a unit suffix, such as 8G."
-
-  validation {
-    condition     = can(regex("^[0-9]+[KkMmGgTt]$", var.vm_disk_size))
-    error_message = "The vm_disk_size must be a number with a K, M, G, or T suffix."
-  }
-}
-
 variable "vm_bridge" {
   type        = string
   description = "Node network bridge for the build guest."
@@ -149,7 +133,7 @@ variable "vm_qemu_agent" {
 variable "vm_cloud_init" {
   type        = bool
   default     = true
-  description = "Attach a Cloud-Init drive to the golden template."
+  description = "Add a fresh Cloud-Init drive to the golden template at finalization. The build clone's first boot uses the source template's drive."
 }
 
 variable "vm_ssh_timeout" {

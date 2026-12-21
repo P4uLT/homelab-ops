@@ -22,22 +22,22 @@ source "proxmox-clone" "image" {
   scsi_controller = var.vm_scsi_controller
   qemu_agent      = var.vm_qemu_agent
 
-  # The disks block replaces the cloned template disk. The golden template
-  # disk lands on the artifact storage, at the recipe size.
-  disks {
-    type         = var.vm_disk_type
-    disk_size    = var.vm_disk_size
-    storage_pool = var.artifact_storage
-  }
+  # No disks block: the build inherits the base template's boot disk as-is.
+  # A configured disks block appends a disk instead of replacing the
+  # inherited one, and the recipe must not resize it. The PVE source owns
+  # the boot disk layout, and OpenTofu owns workload sizing.
 
   network_adapters {
     model  = var.vm_nic_model
     bridge = var.vm_bridge
   }
 
-  # The golden template keeps a Cloud-Init drive so workload clones can be
-  # initialized. Packer generates the build guest key and feeds it through
-  # Cloud-Init, so the bake needs no streamed secret.
+  # The clone's first boot needs the source template's Cloud-Init drive.
+  # Packer writes its ephemeral bake user and key into the clone. At
+  # finalization, Packer removes that drive and config. When enabled, it
+  # adds a fresh drive to the golden template so workload clones can be
+  # initialized.
+  # The bake needs no streamed secret.
   cloud_init              = var.vm_cloud_init
   cloud_init_storage_pool = var.artifact_storage
 
