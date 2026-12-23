@@ -7,26 +7,26 @@ digit says what the guest is for: 1 is kept, 8 can be broken, 9 is an image.
 
 | Range | Holds | Enforced by |
 | --- | --- | --- |
-| 100 to 999 | Guests created by hand, outside this repository | VM workloads refuse it. Don't use it for a container either. |
+| 100 to 999 | Guests created by hand, outside this repository | OpenTofu, for VMs only |
 | 1000 to 1999 | Lasting workloads of the first PVE server | Convention |
 | 2000 to 2999 | Lasting workloads of a second PVE server, if one comes | Convention |
 | 3000 to 7999 | Not assigned. Decide a purpose here before the first use. | Convention |
 | 8000 to 8999 | Throwaway guests: sandboxes, trials, Talos discovery VMs | Convention |
 | 9000 to 9099 | VM templates: the clone source and the golden templates | OpenTofu, Packer, and the release tasks |
-| 9100 to 9899 | Nothing. It keeps templates away from build guests. | Workloads and templates refuse it |
+| 9100 to 9899 | Nothing. It keeps templates away from build guests. | OpenTofu and Packer |
 | 9900 to 9999 | LXC build guests and the clones that qualify an image | Packer and the release tasks |
 
-OpenTofu accepts any workload ID up to 8999. The split between lasting and
-throwaway guests is a rule for people: no check refuses an ID in the wrong
-range.
+"Convention" means that no check refuses the ID. OpenTofu accepts 1000 to 8999
+for a VM and 100 to 8999 for a container. Don't give a container an ID below
+1000, even though the plan allows it.
 
 ## Pick an ID
 
 1. Decide whether you'd restore the guest after losing it. If you would, it's
    a lasting guest. If not, it's a throwaway one.
-2. Take the lowest free number of the range. Check the node, not only the
-   tfvars: OpenTofu doesn't see a guest it didn't create. The apply fails on a
-   taken ID.
+2. Take the lowest free number of the range. Read the guest list in the Proxmox
+   VE web interface, not only the tfvars: OpenTofu doesn't see a guest it didn't
+   create.
 3. Don't reuse the ID of a deleted guest while its backups exist. Proxmox VE
    files backups by ID, so two guests would share one history.
 
@@ -42,12 +42,13 @@ A throwaway guest sets `prevent_destroy = false`, and a VM also sets
 
 ## Change an ID
 
-A guest keeps its ID for life. Treat a new ID as a new guest: expect the plan
-to destroy the old one with its disks, then create an empty one.
+Changing `id` replaces the guest: OpenTofu destroys the old one with its disks,
+then creates a new one from its image. The data is lost.
 
-- For a throwaway guest, change `id`, read the plan, and apply it.
-- For a lasting guest, leave the ID alone, even in the wrong range. If you
-  must move it, follow
+- For a throwaway guest, change `id` and read the plan. Apply it after owner
+  approval.
+- For a lasting guest, keep the ID, even outside its range. The default
+  `prevent_destroy` refuses the change. If you must move it, follow
   [Change a workload's image version](runbooks/change-workload-image-version.md)
   for the backup, the guards, and the restore.
 
@@ -76,4 +77,4 @@ OpenTofu and Packer need IDs outside this range.
 
 - [Proxmox VE `datacenter.cfg`](https://pve.proxmox.com/pve-docs/datacenter.cfg.5.html): the `next-id` option.
 - [Choosing an ID range](https://provibr.com/blog/choosing-a-vmid-range-on-proxmox): templates outside the workload range, no reuse of an ID.
-- [One homelab's numbering scheme](https://github.com/dryvist/tofu-proxmox/blob/develop/docs/INFRASTRUCTURE_NUMBERING.md): the same template range, and a denser code this repository doesn't need.
+- [One homelab's numbering scheme](https://github.com/dryvist/tofu-proxmox/blob/develop/docs/INFRASTRUCTURE_NUMBERING.md): the same template range.
