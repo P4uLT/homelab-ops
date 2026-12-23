@@ -11,9 +11,9 @@ onboarding, storage changes, and builds. Check mode can also change the node.
 1. Add `grp_servers_proxmox_<node>` to
    `ansible/inventory/servers/groups.yml`, then add the hostname to
    `hosts.yml`.
-2. Store `ansible_host` and `ansible_user` in the node group's
-   `secrets.sops.yaml` file. A non-root node also stores its
-   `ansible_become_password` there.
+2. Store `ansible_host` in the node group's `secrets.sops.yaml` file.
+   The account comes from `group_vars/all`, and its `sudo` takes no
+   password.
 3. Store the shared PVE host-plane variables (the storages and the
    non-Terraform users) in
    `ansible/inventory/servers/group_vars/grp_servers_proxmox/secrets.sops.yaml`.
@@ -60,6 +60,8 @@ This is separate from the node-specific users created below and requires owner a
    ```
 
    The run disables password login only after the account and escalation checks pass.
+   Onboarding removes the enterprise repositories. A node with a
+   subscription isn't supported.
 4. Check the fleet account:
 
    ```sh
@@ -72,17 +74,28 @@ Onboarding doesn't store the initial identity.
 `ansible_user` in `ansible/inventory/servers/group_vars/all/vars.yml` remains
 the fleet account. Root key access remains available for cluster operations.
 
-## Create the users
+## Converge the node
 
 Convergence reaches the node as the fleet account. On a raw or erased
 node, run "Onboard the machine" above first. The fleet login doesn't exist
 until onboarding creates it. On a node that already holds the fleet account,
 the order doesn't matter.
 
+`pve_users` is empty, so this section creates nobody. The first
+convergence upgrades the whole node, because it adds a repository.
+Reboot it if the running kernel isn't the newest one. Later, upgrade
+on request only:
+
+```sh
+task ansible:converge HOST=<node> -- -e pve_run_system_upgrades=true
+```
+
+`pve_run_proxmox_upgrades` alone upgrades four packages, not the node.
+
 1. Run the local checks: `task verify`.
 2. Preview the changes: `task ansible:converge-check HOST=<node>`. Set
    `HOST=grp_servers_proxmox` only when you intend to target every PVE node.
-3. Create the non-Terraform users, without storages:
+3. Converge without storages:
 
    ```sh
    echo 'pve_storages: []' > /tmp/skip-storages.yml

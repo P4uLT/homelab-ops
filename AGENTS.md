@@ -98,8 +98,6 @@ ansible/
   ignores it. Disks go in `packer/builds/`. Don't use `/tmp` or `~/.cache`.
 - Never run `git clean` with `-x`: it deletes the age key and every private
   file.
-- A non-root node stores its `ansible_become_password` in the node group
-  secrets file. Never a prompt setting in the config.
 
 ## Host terminology
 
