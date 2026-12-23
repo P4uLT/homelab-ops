@@ -12,12 +12,13 @@ data "proxmox_datastores" "node" {
 data "proxmox_version" "node" {}
 
 locals {
-  # The stores this root addresses: the root disk, each LXC template, and each
-  # referenced VM image.
+  # The stores this root addresses: the root disk, each LXC volid, each
+  # referenced VM image, and each resolved qemu pin's storage.
   required_datastores = distinct(concat(
     [local.storage],
-    [for workload in var.lxc_workloads : element(split(":", workload.template), 0)],
+    [for volid in values(local.lxc_workload_templates) : element(split(":", volid), 0) if volid != null],
     [for image in values(local.referenced_vm_images) : image.storage],
+    [for image in values(local.pinned_vm_file_images) : image.storage],
   ))
 }
 
@@ -68,10 +69,41 @@ resource "terraform_data" "assertions" {
 
     precondition {
       condition = alltrue([
-        for image in values(var.vm_images) :
+        for image in values(local.resolved_vm_images) :
         image.template_id == null ? true : !contains(local.managed_workload_ids, image.template_id)
       ])
       error_message = "Clone templates can't reuse a managed workload ID."
+    }
+
+    precondition {
+      condition     = length(local.unknown_version_pins) == 0
+      error_message = "These image pins name versions the registry doesn't hold: ${join(", ", local.unknown_version_pins)}."
+    }
+
+    precondition {
+      condition     = length(local.missing_node_pins) == 0
+      error_message = "These image pins hold no artifact on ${local.node}: ${join(", ", local.missing_node_pins)}."
+    }
+
+    precondition {
+      condition     = length(local.malformed_pin_artifacts) == 0
+      error_message = "These registry artifacts miss the fields their builder produces: ${join(", ", local.malformed_pin_artifacts)}."
+    }
+
+    precondition {
+      condition = alltrue([
+        for workload in values(var.lxc_workloads) :
+        workload.image == null || var.image_pins[workload.image].builder == "lxc"
+      ])
+      error_message = "An LXC workload's image pin must use the lxc builder."
+    }
+
+    precondition {
+      condition = alltrue([
+        for workload in values(var.vm_workloads) :
+        !contains(keys(var.image_pins), workload.image) || contains(["clone", "iso", "qemu"], var.image_pins[workload.image].builder)
+      ])
+      error_message = "A VM workload's image pin must use the clone, iso, or qemu builder."
     }
 
     precondition {

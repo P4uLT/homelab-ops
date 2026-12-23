@@ -29,6 +29,7 @@ locals {
     version         = var.version
     build_id        = var.build_id
     source_image    = var.source_image
+    source_checksum = var.source_checksum
     artifact        = local.artifact_name
     source_revision = var.source_revision
     plugin_source   = "github.com/leoarry/proxmox-lxc"

@@ -1,0 +1,66 @@
+# code: language=ansible
+---
+# The qualify step of the release chain. It checks one built candidate and
+# writes qualification.json beside the manifest. The register step accepts
+# only a build whose qualification says pass.
+#
+# The file says fail from the first task to the last one. Only a run that
+# finished every check and removed its guests writes pass, so an interrupted
+# run can't leave an older pass behind.
+#
+# A qemu disk goes through check-image on this machine. An LXC archive or a
+# VM template boots as two throwaway guests on the node. The run removes a
+# guest only when its own create succeeded and the guest still carries the
+# marker of this run.
+- name: Qualify a built image candidate
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    # 9900 and 9901 belong to the LXC build recipes.
+    qualify_id_range: "{{ range(9902, 10000) | list }}"
+    qualify_file: "{{ image_qualify_manifest | dirname }}/qualification.json"
+    qualify_image: "{{ (lookup('file', image_qualify_manifest) | from_json).builds[0].custom_data }}"
+    qualify_kind: "{{ 'lxc' if qualify_image.builder == 'lxc' else 'qemu' }}"
+    qualify_created: []
+    qualify_leftovers: []
+    qualify_reports: []
+
+  tasks:
+    - name: Mark the build as not qualified
+      ansible.builtin.copy:
+        content: "{{ {'build_id': qualify_image.build_id, 'result': 'fail'} | to_nice_json }}\n"
+        dest: "{{ qualify_file }}"
+        mode: "0644"
+
+    - name: Require a known builder and one build
+      ansible.builtin.assert:
+        that:
+          - (lookup('file', image_qualify_manifest) | from_json).builds | length == 1
+          - qualify_image.builder in ['lxc', 'clone', 'iso', 'qemu']
+          - qualify_image.artifact is match('^[a-z0-9][a-zA-Z0-9._-]*$')
+        fail_msg: "{{ image_qualify_manifest }} must hold one build of a known builder, with a plain artifact name."
+        quiet: true
+
+    - name: Check a qemu disk on this machine
+      ansible.builtin.include_tasks: tasks/qualify_disk.yml
+      when: qualify_image.builder == 'qemu'
+
+    - name: Check an archive or a template on the node
+      ansible.builtin.include_tasks: tasks/qualify_node.yml
+      when: qualify_image.builder != 'qemu'
+
+    - name: Mark the build as qualified
+      ansible.builtin.copy:
+        content: "{{ qualify_pass | combine(qualify_evidence) | to_nice_json }}\n"
+        dest: "{{ qualify_file }}"
+        mode: "0644"
+      vars:
+        # A node builder names its node in the receipt, so register can
+        # refuse a qualification from another node. A qemu disk is checked
+        # here, so its receipt carries no node.
+        qualify_pass: >-
+          {{ {'build_id': qualify_image.build_id, 'result': 'pass'}
+             | combine({'host': image_qualify_host}
+                       if qualify_image.builder != 'qemu' else {}) }}

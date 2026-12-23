@@ -1,0 +1,143 @@
+---
+# The node half. The node login comes from the private node file, by key or
+# by SSH agent. No value of that file reaches a message.
+- name: Read the public node facts
+  ansible.builtin.set_fact:
+    qualify_node: "{{ dict(lookup('file', qualify_hosts ~ '.pkrvars.hcl') | regex_findall(qualify_pair)) }}"
+  vars: &hosts
+    qualify_hosts: "{{ image_qualify_root }}/packer/hosts/{{ image_qualify_host }}"
+    qualify_pair: '(?m)^(\w+)\s*=\s*"([^"]*)"'
+
+- name: Read the private node facts
+  ansible.builtin.set_fact:
+    qualify_login: "{{ dict(qualify_login_text | regex_findall(qualify_pair)) }}"
+    qualify_agent: "{{ qualify_login_text is search('(?m)^pve_ssh_agent_auth\\s*=\\s*true') }}"
+  vars:
+    <<: *hosts
+    qualify_login_text: "{{ lookup('file', qualify_hosts ~ '.local.pkrvars.hcl') }}"
+  no_log: true
+
+- name: Require a node login by key or by agent
+  ansible.builtin.assert:
+    that:
+      - qualify_login.pve_ssh_host | default('') | length > 0
+      - qualify_login.pve_ssh_user | default('') | length > 0
+      - qualify_agent or qualify_login.pve_ssh_key_path | default('') | length > 0
+    fail_msg: >-
+      hosts/{{ image_qualify_host }}.local.pkrvars.hcl must set pve_ssh_host,
+      pve_ssh_user, and either pve_ssh_key_path or pve_ssh_agent_auth. A
+      password alone doesn't log Ansible in.
+    quiet: true
+
+- name: Read the fleet account of the image
+  community.sops.load_vars:
+    file: "{{ image_qualify_root }}/ansible/inventory/builders/group_vars/all/secrets.sops.yaml"
+    name: qualify_secrets
+  no_log: true
+
+- name: Add the node
+  ansible.builtin.add_host:
+    name: "{{ image_qualify_host }}"
+    ansible_connection: ssh
+    ansible_host: "{{ qualify_login.pve_ssh_host }}"
+    ansible_user: "{{ qualify_login.pve_ssh_user }}"
+    ansible_private_key_file: "{{ qualify_login.pve_ssh_key_path | default('') }}"
+  changed_when: false
+  no_log: true
+
+- name: List the guests of the cluster
+  ansible.builtin.command: pvesh get /cluster/resources --type vm --output-format json
+  delegate_to: "{{ image_qualify_host }}"
+  changed_when: false
+  register: qualify_resources
+
+- name: Inspect the sealed archive
+  ansible.builtin.include_tasks: tasks/qualify_archive.yml
+  when: qualify_kind == 'lxc'
+
+- name: Find the sealed template
+  ansible.builtin.include_tasks: tasks/qualify_template.yml
+  when: qualify_kind == 'qemu'
+
+# A guest that already exists is never a candidate, whatever its type or node.
+- name: Pick two free throwaway IDs
+  ansible.builtin.set_fact:
+    qualify_ids: >-
+      {{ (qualify_id_range | difference(qualify_resources.stdout | from_json
+          | map(attribute='vmid') | map('int') | list) | sort)[:2] }}
+    qualify_marker: "homelab-qualify-{{ lookup('community.general.random_string', length=32, special=false) }}"
+
+- name: Require two free IDs
+  ansible.builtin.assert:
+    that: qualify_ids | length == 2
+    fail_msg: Fewer than two free IDs from 9902 to 9999.
+    quiet: true
+
+- name: Name the guests this run is about to create
+  ansible.builtin.debug:
+    msg: "Throwaway guests {{ qualify_ids | join(' and ') }} on {{ image_qualify_host }}, marked {{ qualify_marker }}."
+
+- name: Boot, check, and remove two guests
+  # Without this, an unreachable guest skips the cleanup.
+  ignore_unreachable: true
+  block:
+    - name: Create the key directory
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .qualify
+      register: qualify_dir
+
+    - name: Create the throwaway key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -C, "{{ qualify_marker }}", -f, "{{ qualify_dir.path }}/key"]
+        creates: "{{ qualify_dir.path }}/key"
+
+    - name: Create each guest
+      ansible.builtin.include_tasks: tasks/qualify_create.yml
+      loop: "{{ qualify_ids }}"
+      loop_control:
+        loop_var: qualify_id
+
+    - name: Check each guest
+      ansible.builtin.include_tasks: tasks/qualify_guest.yml
+      loop: "{{ qualify_ids }}"
+      loop_control:
+        loop_var: qualify_id
+
+    - name: Require two different identities
+      ansible.builtin.assert:
+        that:
+          - qualify_reports | length == 2
+          - qualify_reports | map(attribute='machine_id') | unique | length == 2
+          - qualify_reports | map(attribute='host_key') | unique | length == 2
+          - qualify_reports | map(attribute='docker') | unique | length == 1
+        fail_msg: The two guests must differ in machine ID and host key, and run the same Docker version.
+        quiet: true
+
+  always:
+    - name: Remove each guest this run created
+      ansible.builtin.include_tasks: tasks/qualify_remove.yml
+      loop: "{{ qualify_created }}"
+      loop_control:
+        loop_var: qualify_id
+
+    - name: Remove the key directory
+      ansible.builtin.file:
+        path: "{{ qualify_dir.path }}"
+        state: absent
+      when: qualify_dir.path is defined
+
+    - name: Refuse to leave a guest behind
+      ansible.builtin.assert:
+        that: qualify_leftovers | length == 0
+        fail_msg: >-
+          Still on {{ image_qualify_host }}: {{ qualify_leftovers | join(', ') }}.
+          Check that the description holds {{ qualify_marker }} before you
+          remove a guest by hand.
+        quiet: true
+
+- name: Record the evidence
+  ansible.builtin.set_fact:
+    qualify_evidence: >-
+      {{ qualify_artifact
+         | combine({'docker_version': qualify_reports[0].docker} if qualify_reports[0].docker else {}) }}

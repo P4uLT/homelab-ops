@@ -245,3 +245,453 @@ run "iso_download_rejects_a_plain_qcow2_url" {
   }
   expect_failures = [var.vm_images]
 }
+
+run "unknown_pinned_version_is_rejected" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.24.0" }
+    }
+    vm_images = { debian-13-base = { bios = "seabios", cloud_init = true, ansible = true } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "pinned_image_rejects_a_direct_template" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+    }
+    vm_images = { debian-13-base = { template_id = 950 } }
+  }
+  expect_failures = [var.vm_images]
+}
+
+run "pinned_image_rejects_a_direct_file" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+    }
+    vm_images = {
+      debian-13-base = {
+        storage   = "local"
+        file_name = "debian-13-generic-amd64.qcow2"
+      }
+    }
+  }
+  expect_failures = [var.vm_images]
+}
+
+run "pinned_image_rejects_a_direct_download" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+    }
+    vm_images = {
+      debian-13-base = {
+        storage      = "local"
+        file_name    = "debian-13-generic-amd64.qcow2"
+        content_type = "import"
+        url          = "https://fixture.invalid/debian-13-generic-amd64.qcow2"
+        sha256       = "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  }
+  expect_failures = [var.vm_images]
+}
+
+run "source_less_image_without_a_pin_is_rejected" {
+  command = plan
+  variables {
+    vm_images = { debian-13-base = { bios = "seabios" } }
+  }
+  expect_failures = [var.vm_images]
+}
+
+# A pin label needs no catalogue entry for an LXC workload, but a VM
+# workload can only reference a catalogue label: the check lives here, not
+# in the self-contained pin validation.
+run "pin_without_catalogue_label_is_rejected" {
+  command = plan
+  variables {
+    image_pins = {
+      missing = { image_id = "missing", builder = "lxc", version = "2026.12.23.0" }
+    }
+    image_registry = {
+      missing = {
+        lxc = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "NAS"
+                file_name = "homelab-missing-lxc_2026.12.23.0_amd64.tar.zst"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    vm_workloads = { fixture = { id = 1001, image = "missing" } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "pin_must_use_calver" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.21" }
+    }
+    vm_images = { debian-13-base = { bios = "seabios" } }
+  }
+  expect_failures = [var.image_pins]
+}
+
+# The refuse list of the version pattern, the same text Packer and the
+# image check use: month 99 and day 99, a leading zero in the build, and a
+# two-digit year.
+run "pin_version_refuses_2026_99_99_0" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.99.99.0" }
+    }
+    vm_images = { debian-13-base = { bios = "seabios" } }
+  }
+  expect_failures = [var.image_pins]
+}
+
+run "pin_version_refuses_2026_12_23_03" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.03" }
+    }
+    vm_images = { debian-13-base = { bios = "seabios" } }
+  }
+  expect_failures = [var.image_pins]
+}
+
+run "pin_version_refuses_26_1_1_0" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "26.1.1.0" }
+    }
+    vm_images = { debian-13-base = { bios = "seabios" } }
+  }
+  expect_failures = [var.image_pins]
+}
+
+run "pin_builder_must_be_known" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "vm", version = "2026.12.23.0" }
+    }
+    vm_images = { debian-13-base = { bios = "seabios" } }
+  }
+  expect_failures = [var.image_pins]
+}
+
+# The registry gives the pin template 1001, and an LXC workload holds ID
+# 1001. The ranges keep a real template ID clear of a workload ID, so the
+# test registry carries the impossible value to prove the safety net still
+# refuses a reused ID.
+run "pinned_template_cannot_be_a_managed_workload_id" {
+  command = plan
+  variables {
+    image_registry = {
+      vmimg = {
+        clone = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = { template_id = 1001 }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      vmimg = { image_id = "vmimg", builder = "clone", version = "2026.12.23.0" }
+    }
+    vm_images     = { vmimg = { bios = "seabios", cloud_init = true } }
+    lxc_workloads = { fixture = { id = 1001, template = "NAS:vztmpl/fixture.tar.zst" } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+# ---------------------------------------------------------------------
+# The registry resolution: a pin names image, builder, and version, and
+# the registry turns it into the artifact this node holds.
+# ---------------------------------------------------------------------
+
+run "clone_pin_resolves_its_template_id" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        clone = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = { template_id = 9001 }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+    }
+    vm_images = { debian-13-base = { bios = "seabios", cloud_init = true, ansible = true } }
+    vm_workloads = {
+      fixture-base = {
+        id    = 1001
+        image = "debian-13-base"
+        initialization = {
+          username = "admin"
+          ssh_keys = ["ssh-ed25519 AAAA"]
+        }
+      }
+    }
+  }
+  assert {
+    condition = (
+      local.resolved_vm_images["debian-13-base"].template_id == 9001 &&
+      module.vm["fixture-base"].vm_id == 1001
+    )
+    error_message = "A clone pin must resolve to the template ID its registry entry holds on this node."
+  }
+}
+
+run "qemu_pin_resolves_an_import_file_id" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        qemu = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "local-lvm"
+                file_name = "homelab-debian-13-base-qemu-2026.12.23.0.qcow2"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "qemu", version = "2026.12.23.0" }
+    }
+    vm_images    = { debian-13-base = {} }
+    vm_workloads = { fixture-qemu = { id = 1001, image = "debian-13-base" } }
+  }
+  assert {
+    condition     = local.resolved_vm_images["debian-13-base"].file_id == "local-lvm:import/homelab-debian-13-base-qemu-2026.12.23.0.qcow2"
+    error_message = "A qemu pin must resolve to a datastore:import/name.qcow2 file ID."
+  }
+}
+
+run "lxc_pin_resolves_its_archive_volid" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        lxc = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "NAS"
+                file_name = "homelab-debian-13-base-lxc_2026.12.23.0_amd64.tar.zst"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "lxc", version = "2026.12.23.0" }
+    }
+    lxc_workloads = { fixture-container = { id = 1001, image = "debian-13-base" } }
+  }
+  assert {
+    condition     = local.lxc_workload_templates["fixture-container"] == "NAS:vztmpl/homelab-debian-13-base-lxc_2026.12.23.0_amd64.tar.zst"
+    error_message = "An lxc pin must resolve to the archive's volume ID on this node."
+  }
+}
+
+# The rollback shape: the registry grows, so a pin can move back to the
+# previous version and still resolve to its own archive.
+run "lxc_pin_resolves_the_previous_version" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        lxc = {
+          "2026.12.22.0" = {
+            build_id        = "20261222T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "NAS"
+                file_name = "homelab-debian-13-base-lxc_2026.12.22.0_amd64.tar.zst"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          },
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "NAS"
+                file_name = "homelab-debian-13-base-lxc_2026.12.23.0_amd64.tar.zst"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "lxc", version = "2026.12.22.0" }
+    }
+    lxc_workloads = { fixture-container = { id = 1001, image = "debian-13-base" } }
+  }
+  assert {
+    condition     = local.lxc_workload_templates["fixture-container"] == "NAS:vztmpl/homelab-debian-13-base-lxc_2026.12.22.0_amd64.tar.zst"
+    error_message = "A pin on the previous version must resolve to that version's archive."
+  }
+}
+
+run "pinned_image_missing_on_the_node_is_rejected" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        clone = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              other-node = { template_id = 9001 }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+    }
+    vm_images    = { debian-13-base = { bios = "seabios", cloud_init = true } }
+    vm_workloads = { fixture = { id = 1001, image = "debian-13-base" } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "lxc_workload_refuses_a_pin_of_another_builder" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        clone = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = { template_id = 9001 }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+    }
+    lxc_workloads = { fixture-container = { id = 1001, image = "debian-13-base" } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "vm_workload_refuses_a_pin_of_another_builder" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        lxc = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "NAS"
+                file_name = "homelab-debian-13-base-lxc_2026.12.23.0_amd64.tar.zst"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "lxc", version = "2026.12.23.0" }
+    }
+    vm_images    = { debian-13-base = { bios = "seabios" } }
+    vm_workloads = { fixture = { id = 1001, image = "debian-13-base" } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "lxc_workload_refuses_template_and_image_together" {
+  command = plan
+  variables {
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "lxc", version = "2026.12.23.0" }
+    }
+    lxc_workloads = {
+      fixture = { id = 1001, template = "NAS:vztmpl/fixture.tar.zst", image = "debian-13-base" }
+    }
+  }
+  expect_failures = [var.lxc_workloads]
+}
+
+run "lxc_workload_image_must_name_a_pin" {
+  command = plan
+  variables {
+    lxc_workloads = { fixture = { id = 1001, image = "missing-pin" } }
+  }
+  expect_failures = [var.lxc_workloads]
+}
+
+run "lxc_workload_id_above_8999_is_rejected" {
+  command = plan
+  variables {
+    lxc_workloads = { fixture = { id = 9000, template = "NAS:vztmpl/fixture.tar.zst" } }
+  }
+  expect_failures = [var.lxc_workloads]
+}
+
+run "vm_workload_id_above_8999_is_rejected" {
+  command = plan
+  variables {
+    vm_workloads = { fixture = { id = 9000, image = "appliance" } }
+  }
+  expect_failures = [var.vm_workloads]
+}

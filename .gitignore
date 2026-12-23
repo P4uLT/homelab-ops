@@ -10,6 +10,8 @@ docs/superpowers/
 .age.key.txt.secours
 ovh.conf
 ansible/config/.vault_file
+# Legacy path: a pin task once wrote scanned addresses here. Ansible no
+# longer reads it, but raw addresses must never reach a public commit.
 ansible/config/known_hosts
 
 # Local environments and tool caches
@@ -34,6 +36,8 @@ terraform/*/modules/**/.terraform.lock.hcl
 *.tfplan
 *.tfvars
 !*.tfvars.example
+# One committed, non-sensitive version-pin file per root.
+!terraform/proxmox/jarvis/images.auto.tfvars
 
 # Downloaded vendor content. Keep the empty paths visible.
 ansible/roles/vendors/*

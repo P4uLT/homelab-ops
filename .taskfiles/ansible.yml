@@ -38,6 +38,10 @@ tasks:
       - uv run ansible-playbook --syntax-check playbooks/oper/sops_canary_check.yml
       - uv run ansible-playbook --syntax-check playbooks/oper/image_check.yml
       - uv run ansible-playbook --syntax-check playbooks/oper/image_compare.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_release.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_upload.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_register.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_qualify.yml
       - uv run ansible-playbook --syntax-check playbooks/servers/services/proxmox/converge.yml
       - uv run ansible-playbook -i inventory/builders --syntax-check playbooks/image.yml
 
@@ -82,8 +86,21 @@ tasks:
     cmd: ssh-keyscan -t ed25519 {{.CLI_ARGS}} | ssh-keygen -lf -
 
   hostkey-pin:
-    desc: Pin a host key after checking the fingerprint on the node.
-    cmd: ssh-keyscan -t ed25519 {{.CLI_ARGS}} >> config/known_hosts
+    desc: >-
+      Pin a host key in ~/.ssh/known_hosts after checking the fingerprint on
+      the node.
+    # Ansible reads the pin from ~/.ssh/known_hosts. ssh-keygen -F skips a
+    # host that already holds a key, so the pin never lands twice. Spell the
+    # path out: OpenSSH expands its default ~ from the passwd home, not $HOME.
+    # An empty scan fails: ssh-keyscan exits 0 even when it finds nothing.
+    cmds:
+      - mkdir -m 700 -p "$HOME/.ssh"
+      - >-
+        ssh-keygen -F {{.CLI_ARGS}} -f "$HOME/.ssh/known_hosts"
+        >/dev/null || {
+        keys=$(ssh-keyscan -t ed25519 {{.CLI_ARGS}});
+        [ -n "$keys" ] || exit 1;
+        printf '%s\n' "$keys" >> "$HOME/.ssh/known_hosts"; }
 
   verify:
     desc: Verify the shell (deps, galaxy, syntax, lint, canary, local run)

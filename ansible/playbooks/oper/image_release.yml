@@ -1,0 +1,692 @@
+# code: language=ansible
+---
+# The release gate. Three modes, one play.
+#
+# Plan reads every lxc, clone, and iso recipe plus the registry, offline.
+# It writes the selectors build-all may build to a file, one per line, lxc
+# first, then clone, then iso. It skips a recipe whose version the registry
+# already holds, and an lxc recipe whose parent digest it can't resolve,
+# and it reports both skips with the reason. A released base would
+# otherwise block a new docker build, and a docker recipe waiting for its
+# base would stop the batch before clone and iso.
+#
+# Gate checks one recipe before a real build. It refuses a version the
+# registry holds, a build ID the registry gives to another recipe, and,
+# for lxc with a node, a parent digest or archive the node contradicts.
+#
+# Ids checks the ID part only: the build ID must not belong to another
+# (image_id, builder, version). A recipe whose own version is registered
+# with that ID passes. validate runs this mode, offline, with no node and
+# no HOST: a released version stays in its recipe until the next bump.
+#
+# The play reads the registry, the recipes, and the node files itself.
+# Task passes paths only, so no secret reaches a task argument or a log.
+
+- name: Release gate for the image recipes
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    image_release_mode: gate
+    image_release_host: ""
+    image_release_node_active: false
+    image_release_build_args: ""
+    image_release_gate_args_active: >-
+      {{ image_release_mode == 'gate'
+         and image_release_build_args | default('') | length > 0 }}
+
+  tasks:
+    - name: Require the mode, the root, and the recipe the gate needs
+      ansible.builtin.assert:
+        that:
+          - image_release_mode | default("") in ["plan", "gate", "ids"]
+          - image_release_root | default("") | length > 0
+          - image_release_mode | default("gate") == "plan"
+            or image_release_recipe | default("") | length > 0
+          - image_release_mode | default("gate") != "plan"
+            or image_release_plan_file | default("") | length > 0
+        fail_msg: >-
+          image_release_mode must be plan, gate, or ids. image_release_root
+          must name the repository root. gate and ids need
+          image_release_recipe, and plan needs image_release_plan_file.
+        quiet: true
+
+    # The build arguments go to packer build after this gate. A var-file
+    # is refused whole: a text match can't read HCL as Packer does, so a
+    # comment before the = or a JSON escape in the key passes the match
+    # and overrides the gate. An inline -var must name an input of the
+    # short list: the gate checked the recipe, the node, and the login, so
+    # any other name could build something else, or on another node. -force
+    # is refused too: Packer deletes what holds the target name or ID.
+    - name: Refuse a var-file in the build arguments
+      ansible.builtin.assert:
+        that:
+          - image_release_build_var_files | length == 0
+        fail_msg: >-
+          The build arguments carry a -var-file. The gate can't read what
+          Packer will read from a var-file: a text match misses an HCL
+          comment before the = and a JSON escape in the key. Use -var for
+          the inputs the gate doesn't check, or change the recipe or the
+          node file.
+        quiet: true
+      vars:
+        image_release_build_var_files: >-
+          {{ image_release_build_args
+             | regex_findall('-{1,2}var-file["\']?(?=[ =]|$)') | list }}
+      when: image_release_gate_args_active
+
+    - name: Refuse a build argument outside the overridable inputs
+      ansible.builtin.assert:
+        that:
+          - image_release_build_names | difference(image_release_build_allowed) | length == 0
+          - image_release_build_names | length == image_release_build_flags | length
+          - image_release_build_force | length == 0
+        fail_msg: >-
+          The build arguments can only set
+          {{ image_release_build_allowed | join(', ') }}. Refused:
+          {{ (image_release_build_names | difference(image_release_build_allowed)
+              + image_release_build_force) | unique | join(', ')
+             | default('a -var the gate can not read', true) }}. The gate
+          checked the recipe and the node file: change them instead.
+        quiet: true
+      vars:
+        image_release_build_allowed:
+          - guest_cores
+          - guest_cpu_type
+          - guest_disk_gib
+          - guest_memory
+          - guest_ssh_timeout
+          - http_interface
+          - pve_task_timeout
+          - qemu_accelerator
+          - qemu_binary
+          - qemu_shutdown_timeout
+          - qemu_ssh_timeout
+          - source_template_id
+        image_release_build_flags: >-
+          {{ image_release_build_args | regex_findall('-{1,2}var(?!-file)(?![A-Za-z0-9_])') | list }}
+        image_release_build_names: >-
+          {{ image_release_build_args
+             | regex_findall('-{1,2}var["\']?[ =]+["\']?[ \t]*([A-Za-z0-9_-]+)[ \t]*=') | list }}
+        image_release_build_force: >-
+          {{ image_release_build_args | regex_findall('(?:^|[ "\'])(-{1,2}force)(?![A-Za-z0-9_-])') | list }}
+      when: image_release_gate_args_active
+
+    - name: Set the registry and recipe paths
+      ansible.builtin.set_fact:
+        image_release_registry_path: >-
+          {{ image_release_registry_file
+             | default(image_release_root ~ "/packer/images/registry.json") }}
+        image_release_recipe_path: >-
+          {{ image_release_root ~ "/packer/images/"
+             ~ (image_release_recipe | default("")) ~ ".pkrvars.hcl" }}
+
+    - name: Stat the registry
+      ansible.builtin.stat:
+        path: "{{ image_release_registry_path }}"
+      register: image_release_registry_stat
+
+    - name: Require a readable registry
+      ansible.builtin.assert:
+        that:
+          - image_release_registry_stat.stat.exists
+          - image_release_registry_stat.stat.isreg
+        fail_msg: >-
+          The registry {{ image_release_registry_path }} is missing. The
+          registry is committed content; create it as {} or restore it.
+        quiet: true
+
+    - name: Read the registry
+      ansible.builtin.set_fact:
+        image_release_registry: >-
+          {{ lookup("file", image_release_registry_path) | from_json }}
+
+    # The flatten runs in every mode: the ID check reads template IDs and
+    # the digest resolution reads file names and digests.
+    - name: List the image and builder pairs in the registry
+      ansible.builtin.set_fact:
+        image_release_pairs: >-
+          {{ (image_release_pairs | default([])) + (
+               image_release_registry[image_release_item] | dict2items
+               | map(attribute="key") | list
+               | map("regex_replace", "^(.*)$", image_release_item ~ "|\1")
+               | list) }}
+      loop: "{{ image_release_registry.keys() | list }}"
+      loop_control:
+        loop_var: image_release_item
+
+    - name: Read every version entry per image and builder
+      ansible.builtin.set_fact:
+        image_release_entries: >-
+          {{ (image_release_entries | default([])) + (
+               image_release_registry
+               [image_release_pair.split("|")[0]]
+               [image_release_pair.split("|")[1]]
+               | dict2items
+               | map("combine", {
+                   "image_id": image_release_pair.split("|")[0],
+                   "builder": image_release_pair.split("|")[1],
+                 })
+               | list) }}
+      loop: "{{ image_release_pairs | default([]) }}"
+      loop_control:
+        loop_var: image_release_pair
+
+    - name: List every artifact the registry holds
+      ansible.builtin.set_fact:
+        image_release_artifacts: >-
+          {{ (image_release_artifacts | default([])) + (
+               image_release_entry.value.artifacts | default({}) | dict2items
+               | map(attribute="value")
+               | map("combine", {
+                   "image_id": image_release_entry.image_id,
+                   "builder": image_release_entry.builder,
+                   "version": image_release_entry.key,
+                   "triple": image_release_entry.image_id ~ "|"
+                             ~ image_release_entry.builder ~ "|"
+                             ~ image_release_entry.key,
+                 })
+               | list) }}
+      loop: "{{ image_release_entries | default([]) }}"
+      loop_control:
+        loop_var: image_release_entry
+
+    # ------------------------------------------------------------------
+    # Plan mode: the recipe list build-all runs.
+    # ------------------------------------------------------------------
+
+    - name: Find the recipe files
+      ansible.builtin.find:
+        paths: "{{ image_release_root }}/packer/images"
+        patterns: "*.pkrvars.hcl"
+        recurse: true
+        file_type: file
+      register: image_release_recipe_files
+      when: image_release_mode == "plan"
+
+    - name: Keep the lxc, clone, and iso selectors
+      ansible.builtin.set_fact:
+        image_release_selectors: >-
+          {{ image_release_recipe_files.files | map(attribute="path")
+             | select("search", "/(lxc|clone|iso)/[^/]+\.pkrvars\.hcl$")
+             | map("regex_replace", "^.*packer/images/(.*)\.pkrvars\.hcl$", "\1")
+             | list }}
+      when: image_release_mode == "plan"
+
+    - name: Rank each selector by its builder family
+      ansible.builtin.set_fact:
+        image_release_ranked: >-
+          {{ (image_release_ranked | default([])) + [
+               {"rank": {"lxc": 0, "clone": 1, "iso": 2}[image_release_item.split("/")[1]],
+                "selector": image_release_item}
+             ] }}
+      loop: "{{ image_release_selectors }}"
+      loop_control:
+        loop_var: image_release_item
+      when: image_release_mode == "plan"
+
+    - name: Order the selectors lxc first, then clone, then iso
+      ansible.builtin.set_fact:
+        image_release_order: >-
+          {{ (image_release_ranked | default([])) | sort(attribute="selector")
+             | sort(attribute="rank") | map(attribute="selector") | list }}
+      when: image_release_mode == "plan"
+
+    - name: Read each planned recipe file
+      ansible.builtin.set_fact:
+        image_release_plan_entries: >-
+          {{ (image_release_plan_entries | default([])) + [
+               {"selector": image_release_item,
+                "text": lookup("file", image_release_root ~ "/packer/images/"
+                           ~ image_release_item ~ ".pkrvars.hcl")}
+             ] }}
+      loop: "{{ image_release_order | default([]) }}"
+      loop_control:
+        loop_var: image_release_item
+      when: image_release_mode == "plan"
+
+    - name: Parse each planned recipe
+      ansible.builtin.set_fact:
+        image_release_parsed: >-
+          {{ (image_release_parsed | default([])) + [
+               {
+                 "selector": image_release_item.selector,
+                 "image_id": (image_release_item.text
+                             | regex_findall('(?m)^image_id\s*=\s*"([^"]*)"')
+                             + [""])[0],
+                 "builder": image_release_item.selector.split("/")[1],
+                 "version": (image_release_item.text
+                             | regex_findall('(?m)^version\s*=\s*"([^"]*)"')
+                             + [""])[0],
+                 "source_image": (image_release_item.text
+                             | regex_findall('(?m)^source_image\s*=\s*"([^"]*)"')
+                             + [""])[0],
+                 "source_checksum": (image_release_item.text
+                             | regex_findall('(?m)^source_checksum\s*=\s*"([^"]*)"')
+                             + [""])[0],
+               }
+             ] }}
+      loop: "{{ image_release_plan_entries | default([]) }}"
+      loop_control:
+        loop_var: image_release_item
+      when: image_release_mode == "plan"
+
+    - name: Mark each planned recipe by its registry state
+      ansible.builtin.set_fact:
+        image_release_marked: >-
+          {{ (image_release_marked | default([])) + [
+               image_release_item | combine({
+                 "registered": (
+                   image_release_registry
+                   .get(image_release_item.image_id, {})
+                   .get(image_release_item.builder, {})
+                   .get(image_release_item.version)
+                 ) != none,
+                 "digest_missing": (
+                   image_release_item.builder == "lxc"
+                   and image_release_item.source_checksum == ""
+                   and (image_release_artifacts | default([])
+                        | selectattr("file_name", "defined")
+                        | selectattr("file_name", "eq", image_release_item.source_image)
+                        | selectattr("sha256", "defined")
+                        | list | length) == 0
+                 ),
+               })
+             ] }}
+      loop: "{{ image_release_parsed | default([]) }}"
+      loop_control:
+        loop_var: image_release_item
+      when: image_release_mode == "plan"
+
+    - name: List the recipes the plan builds
+      ansible.builtin.set_fact:
+        image_release_plan_build: >-
+          {{ (image_release_plan_build | default([]))
+             + [image_release_item.selector] }}
+      loop: "{{ image_release_marked | default([]) }}"
+      loop_control:
+        loop_var: image_release_item
+      when:
+        - image_release_mode == "plan"
+        - not image_release_item.registered
+        - not image_release_item.digest_missing
+
+    - name: List the recipes the plan skips, version registered
+      ansible.builtin.set_fact:
+        image_release_plan_skip: >-
+          {{ (image_release_plan_skip | default([])) + [
+               {"selector": image_release_item.selector,
+                "reason": "the registry already holds its version"}
+             ] }}
+      loop: "{{ image_release_marked | default([]) }}"
+      loop_control:
+        loop_var: image_release_item
+      when:
+        - image_release_mode == "plan"
+        - image_release_item.registered
+
+    - name: List the recipes the plan skips, digest unresolvable
+      ansible.builtin.set_fact:
+        image_release_plan_skip: >-
+          {{ (image_release_plan_skip | default([])) + [
+               {"selector": image_release_item.selector,
+                "reason": "its parent digest can't be resolved: the recipe
+                           leaves it empty and the registry holds no
+                           matching artifact"}
+             ] }}
+      loop: "{{ image_release_marked | default([]) }}"
+      loop_control:
+        loop_var: image_release_item
+      when:
+        - image_release_mode == "plan"
+        - not image_release_item.registered
+        - image_release_item.digest_missing
+
+    - name: Write the plan file
+      ansible.builtin.copy:
+        # The YAML double quotes turn \n into real newlines first: Jinja
+        # keeps backslash sequences in string literals.
+        content: "{{ (image_release_plan_build | default([]) | join('\n')) ~ '\n' }}"
+        dest: "{{ image_release_plan_file }}"
+        mode: "0644"
+      when: image_release_mode == "plan"
+
+    - name: Report the recipes to build
+      ansible.builtin.debug:
+        msg: >-
+          The plan builds: {{ image_release_plan_build | default([]) | join(", ") }}
+      when: image_release_mode == "plan"
+
+    - name: Report the skipped recipes
+      ansible.builtin.debug:
+        msg: "Skipping {{ item.selector }}: {{ item.reason }}"
+      loop: "{{ image_release_plan_skip | default([]) }}"
+      when: image_release_mode == "plan"
+
+    # ------------------------------------------------------------------
+    # Gate and ids: one recipe against the registry.
+    # ------------------------------------------------------------------
+
+    - name: Stat the recipe file
+      ansible.builtin.stat:
+        path: "{{ image_release_recipe_path }}"
+      register: image_release_recipe_stat
+      when: image_release_mode in ["gate", "ids"]
+
+    - name: Require a readable recipe
+      ansible.builtin.assert:
+        that:
+          - image_release_recipe_stat.stat.exists
+          - image_release_recipe_stat.stat.isreg
+        fail_msg: "The recipe {{ image_release_recipe_path }} is missing."
+        quiet: true
+      when: image_release_mode in ["gate", "ids"]
+
+    - name: Read the recipe
+      ansible.builtin.set_fact:
+        image_release_recipe_text: >-
+          {{ lookup("file", image_release_recipe_path) }}
+      when: image_release_mode in ["gate", "ids"]
+
+    - name: Parse the recipe facts
+      ansible.builtin.set_fact:
+        image_release_image_id: >-
+          {{ (image_release_recipe_text
+              | regex_findall('(?m)^image_id\s*=\s*"([^"]*)"') + [""])[0] }}
+        image_release_builder: >-
+          {{ (image_release_recipe_text
+              | regex_findall('(?m)^builder\s*=\s*"([^"]*)"') + [""])[0] }}
+        image_release_version: >-
+          {{ (image_release_recipe_text
+              | regex_findall('(?m)^version\s*=\s*"([^"]*)"') + [""])[0] }}
+        image_release_build_vmid: >-
+          {{ (image_release_recipe_text
+              | regex_findall('(?m)^build_vmid\s*=\s*"?([0-9]+)"?') + [""])[0] }}
+        image_release_source_image: >-
+          {{ (image_release_recipe_text
+              | regex_findall('(?m)^source_image\s*=\s*"([^"]*)"') + [""])[0] }}
+        image_release_source_checksum: >-
+          {{ (image_release_recipe_text
+              | regex_findall('(?m)^source_checksum\s*=\s*"([^"]*)"') + [""])[0] }}
+      when: image_release_mode in ["gate", "ids"]
+
+    - name: Require the recipe identity and a known builder
+      ansible.builtin.assert:
+        that:
+          - image_release_image_id | length > 0
+          - image_release_version | length > 0
+          - image_release_builder in ["lxc", "clone", "iso", "qemu"]
+        fail_msg: >-
+          The recipe {{ image_release_recipe_path }} doesn't set image_id,
+          version, or a known builder.
+        quiet: true
+      when: image_release_mode in ["gate", "ids"]
+
+    - name: Refuse a version the registry already holds
+      ansible.builtin.assert:
+        that:
+          - (image_release_registry
+             .get(image_release_image_id, {})
+             .get(image_release_builder, {})
+             .get(image_release_version)) == none
+        fail_msg: >-
+          Version {{ image_release_version }} of {{ image_release_image_id }}
+          ({{ image_release_builder }}) is already in the registry. A
+          released version is never rebuilt: bump the recipe.
+        quiet: true
+      when: image_release_mode == "gate"
+
+    # A version belongs to one recipe, and two builders can share it, so
+    # the comparison takes image_id, builder, and version together. Only
+    # the recipe's own triple is free: its entry would have failed the
+    # version check above, or validate accepts it there by design.
+    - name: Refuse a build ID the registry gives to another recipe
+      ansible.builtin.assert:
+        that:
+          - image_release_conflicts | length == 0
+        fail_msg: >-
+          The build ID {{ image_release_build_vmid }} is registered for
+          {{ image_release_conflicts | map(attribute="triple") | list | join(", ") }}.
+          Pick a free ID in the range this builder owns.
+        quiet: true
+      vars:
+        image_release_conflicts: >-
+          {{ image_release_artifacts | default([])
+             | selectattr("template_id", "defined")
+             | selectattr("template_id", "eq", image_release_build_vmid | int)
+             | rejectattr("triple", "eq",
+                          image_release_image_id ~ "|"
+                          ~ image_release_builder ~ "|"
+                          ~ image_release_version)
+             | list }}
+      when:
+        - image_release_mode in ["gate", "ids"]
+        - image_release_build_vmid | default("") | length > 0
+
+    # ------------------------------------------------------------------
+    # Gate only: the lxc parent digest and the node checks.
+    # ------------------------------------------------------------------
+
+    - name: Resolve the expected parent digest
+      ansible.builtin.set_fact:
+        image_release_expected_digest: >-
+          {{ image_release_source_checksum
+             if image_release_source_checksum | length > 0
+             else "sha256:" ~ (
+                  (image_release_artifacts | default([])
+                   | selectattr("file_name", "defined")
+                   | selectattr("file_name", "eq", image_release_source_image)
+                   | selectattr("sha256", "defined")
+                   | list | first | default({})).sha256 | default("")) }}
+      when:
+        - image_release_mode == "gate"
+        - image_release_builder == "lxc"
+
+    - name: Require a parent digest
+      ansible.builtin.assert:
+        that:
+          - image_release_expected_digest
+            is match("^sha(256|512):[0-9a-f]{64,128}$")
+        fail_msg: >-
+          No parent digest for {{ image_release_source_image }}: the recipe
+          leaves source_checksum empty and the registry holds no matching
+          artifact. The docker recipe needs its lxc base registered first.
+        quiet: true
+      when:
+        - image_release_mode == "gate"
+        - image_release_builder == "lxc"
+
+    - name: Set the node-check switch
+      ansible.builtin.set_fact:
+        image_release_node_active: >-
+          {{ image_release_mode == "gate"
+             and image_release_builder == "lxc"
+             and image_release_host | length > 0 }}
+      when: image_release_mode == "gate"
+
+    # The lxc node checks: a real build only, never a local proof.
+    - name: Read the public node facts
+      ansible.builtin.set_fact:
+        image_release_node_text: >-
+          {{ lookup("file", image_release_root ~ "/packer/hosts/"
+                    ~ image_release_host ~ ".pkrvars.hcl") }}
+      when: image_release_node_active
+
+    - name: Parse the archive facts from the public node file
+      ansible.builtin.set_fact:
+        image_release_archive_storage: >-
+          {{ (image_release_node_text
+              | regex_findall('(?m)^archive_storage\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_release_archive_dir: >-
+          {{ (image_release_node_text
+              | regex_findall('(?m)^archive_dir\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+      when: image_release_node_active
+
+    - name: Require the archive facts
+      ansible.builtin.assert:
+        that:
+          - image_release_archive_storage | length > 0
+          - image_release_archive_dir | length > 0
+        fail_msg: >-
+          The node file hosts/{{ image_release_host }}.pkrvars.hcl doesn't
+          set archive_storage or archive_dir.
+        quiet: true
+      when: image_release_node_active
+
+    - name: Read the private node facts
+      ansible.builtin.set_fact:
+        image_release_private_text: >-
+          {{ lookup("file", image_release_root ~ "/packer/hosts/"
+                    ~ image_release_host ~ ".local.pkrvars.hcl") }}
+      no_log: true
+      when: image_release_node_active
+
+    - name: Parse the SSH facts from the private node file
+      ansible.builtin.set_fact:
+        image_release_ssh_host: >-
+          {{ (image_release_private_text
+              | regex_findall('(?m)^pve_ssh_host\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_release_ssh_user: >-
+          {{ (image_release_private_text
+              | regex_findall('(?m)^pve_ssh_user\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_release_ssh_key_path: >-
+          {{ (image_release_private_text
+              | regex_findall('(?m)^pve_ssh_key_path\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_release_ssh_agent_auth: >-
+          {{ (image_release_private_text
+              | regex_findall('(?m)^pve_ssh_agent_auth\s*=\s*(true|false)')
+              + [""])[0] }}
+      when: image_release_node_active
+
+    - name: Require the node address and user
+      ansible.builtin.assert:
+        that:
+          - image_release_ssh_host | length > 0
+          - image_release_ssh_user | length > 0
+        fail_msg: >-
+          The node file hosts/{{ image_release_host }}.local.pkrvars.hcl
+          doesn't set pve_ssh_host or pve_ssh_user.
+        quiet: true
+      when: image_release_node_active
+
+    # The lxc template also accepts an SSH agent. A password-only file
+    # doesn't establish the gate's login, and no value of the private
+    # file reaches a message or a log.
+    - name: Require a key or an agent for the node login
+      ansible.builtin.assert:
+        that:
+          - image_release_ssh_key_path | length > 0
+            or image_release_ssh_agent_auth == "true"
+        fail_msg: >-
+          The node file hosts/{{ image_release_host }}.local.pkrvars.hcl
+          sets neither pve_ssh_key_path nor pve_ssh_agent_auth. The gate
+          logs in by key or by SSH agent; a password-only file doesn't
+          establish that login.
+        quiet: true
+      when: image_release_node_active
+
+    - name: Add the PVE node to the play with its key
+      ansible.builtin.add_host:
+        name: "{{ image_release_host }}"
+        ansible_host: "{{ image_release_ssh_host }}"
+        ansible_user: "{{ image_release_ssh_user }}"
+        ansible_private_key_file: "{{ image_release_ssh_key_path }}"
+        ansible_connection: ssh
+      when:
+        - image_release_node_active
+        - image_release_ssh_key_path | length > 0
+
+    - name: Add the PVE node to the play with the SSH agent
+      ansible.builtin.add_host:
+        name: "{{ image_release_host }}"
+        ansible_host: "{{ image_release_ssh_host }}"
+        ansible_user: "{{ image_release_ssh_user }}"
+        ansible_connection: ssh
+      when:
+        - image_release_node_active
+        - image_release_ssh_key_path | length == 0
+
+    - name: Read the distro facts
+      ansible.builtin.set_fact:
+        image_release_distro_text: >-
+          {{ lookup("file", image_release_root ~ "/packer/images/"
+                    ~ image_release_recipe.split("/")[0] ~ "/distro.pkrvars.hcl") }}
+      when: image_release_node_active
+
+    - name: Parse the arch from the distro file
+      ansible.builtin.set_fact:
+        image_release_arch: >-
+          {{ (image_release_distro_text
+              | regex_findall('(?m)^arch\s*=\s*"([^"]*)"') + [""])[0] }}
+      when: image_release_node_active
+
+    - name: Compute the archive name
+      ansible.builtin.set_fact:
+        image_release_archive_name: >-
+          {{ "homelab-" ~ image_release_image_id ~ "-lxc_" ~ image_release_version
+             ~ "_" ~ image_release_arch ~ ".tar.zst" }}
+      when: image_release_node_active
+
+    - name: Resolve the parent path on the node
+      ansible.builtin.command: >-
+        pvesm path {{ image_release_archive_storage }}:vztmpl/{{ image_release_source_image }}
+      # Ansible resolves delegate_to before when, so the delegate stays
+      # resolvable while the check is off.
+      delegate_to: "{{ image_release_host if image_release_node_active else 'localhost' }}"
+      changed_when: false
+      register: image_release_parent_path
+      when: image_release_node_active
+
+    - name: Read the parent digest on the node
+      ansible.builtin.stat:
+        path: "{{ image_release_parent_path.stdout | trim }}"
+        get_checksum: true
+        checksum_algorithm: >-
+          {{ "sha512" if image_release_expected_digest.startswith("sha512:")
+             else "sha256" }}
+      delegate_to: "{{ image_release_host if image_release_node_active else 'localhost' }}"
+      register: image_release_parent_stat
+      when: image_release_node_active
+
+    - name: Require the parent file on the node
+      ansible.builtin.assert:
+        that:
+          - image_release_parent_stat.stat.exists
+          - image_release_parent_stat.stat.isreg
+        fail_msg: >-
+          The parent {{ image_release_source_image }}
+          ({{ image_release_parent_path.stdout | trim }}) doesn't exist on
+          {{ image_release_host }}.
+        quiet: true
+      when: image_release_node_active
+
+    - name: Compare the parent digest
+      ansible.builtin.include_tasks: tasks/release_source_digest.yml
+      vars:
+        image_release_actual_digest: >-
+          {{ image_release_parent_stat.stat.checksum | default("") }}
+      when: image_release_node_active
+
+    - name: Check the archive path on the node
+      ansible.builtin.stat:
+        path: "{{ image_release_archive_dir }}/{{ image_release_archive_name }}"
+      delegate_to: "{{ image_release_host if image_release_node_active else 'localhost' }}"
+      register: image_release_archive_stat
+      when: image_release_node_active
+
+    - name: Refuse an archive the node already holds
+      ansible.builtin.assert:
+        that:
+          - not image_release_archive_stat.stat.exists
+        fail_msg: >-
+          The archive {{ image_release_archive_name }} already exists on
+          {{ image_release_host }} in {{ image_release_archive_dir }}. A
+          failed candidate gets a new version, never the same one.
+        success_msg: "no archive on the node for this version"
+      when: image_release_node_active

@@ -59,3 +59,18 @@ variable "source_image" {
     error_message = "The source_image must be a safe amd64 archive basename."
   }
 }
+
+# The parent digest the release gate compares with the file on the node.
+# Empty until the gate resolves it for a parent this fleet builds itself,
+# like the docker recipe's own base.
+variable "source_checksum" {
+  type = string
+
+  validation {
+    condition = (
+      var.source_checksum == ""
+      || can(regex("^sha512:[0-9a-f]{128}$", var.source_checksum))
+    )
+    error_message = "The source_checksum must be an explicit SHA512 digest, or empty for a parent the registry resolves."
+  }
+}

@@ -9,7 +9,9 @@ from pathlib import Path
 
 def stage_root(repo: Path, destination: Path) -> Path:
     source = repo / "terraform/proxmox/jarvis"
-    staged = destination / "proxmox/jarvis"
+    # Mirror the repo layout: the root reads the packer registry through
+    # path.root/../../../packer, so staging keeps the terraform/ level.
+    staged = destination / "terraform/proxmox/jarvis"
     tracked = subprocess.run(
         ["git", "ls-files", "-z", "--", "terraform/proxmox/jarvis"],
         cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
@@ -31,6 +33,11 @@ def stage_root(repo: Path, destination: Path) -> Path:
         shutil.copyfile(path, target)
     shutil.copyfile(staged / "tests/datastores.tf.fixture", staged / "mock_override.tf")
     (staged.parent / "modules").symlink_to(repo / "terraform/proxmox/modules", target_is_directory=True)
+    # The registry lives at the Packer images root, outside the root. It is
+    # a committed build artifact, so staging copies it instead of querying it.
+    registry = destination / "packer/images/registry.json"
+    registry.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(repo / "packer/images/registry.json", registry)
     return staged
 
 

@@ -1,0 +1,29 @@
+---
+# The two clones booted from the disk that check-image passed: their build
+# record must name this build. A different bootable disk can't qualify
+# under this build's identity. The caller feeds the records file the
+# comparison play wrote, and the manifest facts of the candidate.
+- name: Read the clone build records
+  ansible.builtin.set_fact:
+    qualify_disk_records: >-
+      {{ lookup("file", qualify_records_file) | from_json }}
+
+- name: Refuse a build record that doesn't name this build
+  ansible.builtin.assert:
+    that:
+      - qualify_disk_records | length == 2
+      - >-
+        qualify_disk_records | map(attribute='image') | list
+        == [qualify_image.image_id, qualify_image.image_id]
+      - >-
+        qualify_disk_records | map(attribute='version') | list
+        == [qualify_image.version, qualify_image.version]
+      - >-
+        qualify_disk_records | map(attribute='build_id') | list
+        == [qualify_image.build_id, qualify_image.build_id]
+    fail_msg: >-
+      The two clones report {{ qualify_disk_records }}, but the manifest
+      names {{ qualify_image.image_id }} version {{ qualify_image.version }}
+      ({{ qualify_image.build_id }}). The checked disk isn't the one this
+      build made.
+    quiet: true

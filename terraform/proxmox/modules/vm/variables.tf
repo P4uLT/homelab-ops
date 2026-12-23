@@ -299,10 +299,11 @@ variable "os_type" {
 }
 
 variable "image" {
-  description = "Resolved image source and cloud-init capability, independent of its publisher."
+  description = "Resolved image source, its golden-build version when pinned, and cloud-init capability, independent of its publisher."
   type = object({
     file_id     = optional(string)
     template_id = optional(number)
+    version     = optional(string)
     cloud_init  = optional(bool, false)
   })
   nullable = false

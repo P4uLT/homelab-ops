@@ -21,6 +21,10 @@ lxc_workloads = {
   }
 }
 
+# The container guard prevent_destroy defaults to true. A deliberate
+# replacement sets it false in the entry. An entry that enabled protection
+# must disable it by an apply before the replacement plan.
+
 # Common LXC resource settings.
 # lxc_workloads = {
 #   docker = {

@@ -1,0 +1,84 @@
+---
+# The ID counts as ours only after its create returned 0. PVE refuses a
+# create on a taken ID, so a guest that appeared since the listing is safe.
+- name: Create the guest
+  block:
+    - name: Create the guest from the candidate
+      ansible.builtin.command:
+        argv: "{{ qualify_create_lxc if qualify_kind == 'lxc' else qualify_create_vm }}"
+      delegate_to: "{{ image_qualify_host }}"
+      changed_when: true
+      register: qualify_create
+      failed_when: qualify_create.rc | default(1) != 0
+      vars:
+        qualify_create_lxc:
+          - pct
+          - create
+          - "{{ qualify_id }}"
+          - "{{ qualify_node.archive_storage }}:vztmpl/{{ qualify_image.artifact }}"
+          - --hostname=qualify-{{ qualify_id }}
+          - --description={{ qualify_marker }}
+          - --unprivileged=1
+          - --features=nesting=1,keyctl=1
+          - --cores=2
+          - --memory=2048
+          - --rootfs={{ qualify_node.guest_storage }}:16
+          - --net0=name=eth0,bridge={{ qualify_node.guest_bridge }},ip=dhcp
+          - --onboot=0
+        qualify_create_vm:
+          - qm
+          - clone
+          - "{{ qualify_artifact.template_id }}"
+          - "{{ qualify_id }}"
+          - --name=qualify-{{ qualify_id }}
+          - --description={{ qualify_marker }}
+          - --full=1
+
+  rescue:
+    - name: Report the refused create
+      ansible.builtin.fail:
+        msg: >-
+          The create of {{ qualify_id }} failed, so this run doesn't touch that
+          ID: {{ qualify_create.stderr | default('node unreachable') }}. If the
+          guest exists and its description holds {{ qualify_marker }}, it's a
+          leftover to remove by hand.
+
+- name: Record the guest as ours
+  ansible.builtin.set_fact:
+    qualify_created: "{{ qualify_created + [qualify_id] }}"
+
+- name: Give the VM its account, its key, and DHCP
+  when: qualify_kind == 'qemu'
+  block:
+    - name: Copy the public key to the node
+      ansible.builtin.copy:
+        src: "{{ qualify_dir.path }}/key.pub"
+        dest: "/tmp/{{ qualify_marker }}.pub"
+        mode: "0600"
+      delegate_to: "{{ image_qualify_host }}"
+
+    - name: Set the first-boot values
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ qualify_id }}"
+          - --ciuser={{ qualify_secrets.fleet_users[0].name }}
+          - --sshkeys=/tmp/{{ qualify_marker }}.pub
+          - --ipconfig0=ip=dhcp
+      delegate_to: "{{ image_qualify_host }}"
+      changed_when: true
+      no_log: true
+
+  always:
+    - name: Remove the public key from the node
+      ansible.builtin.file:
+        path: "/tmp/{{ qualify_marker }}.pub"
+        state: absent
+      delegate_to: "{{ image_qualify_host }}"
+
+- name: Start the guest
+  ansible.builtin.command:
+    argv: ["{{ 'pct' if qualify_kind == 'lxc' else 'qm' }}", start, "{{ qualify_id }}"]
+  delegate_to: "{{ image_qualify_host }}"
+  changed_when: true

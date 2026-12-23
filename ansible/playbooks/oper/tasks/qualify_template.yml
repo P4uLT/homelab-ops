@@ -1,0 +1,27 @@
+---
+- name: Look for the template by its exact name
+  ansible.builtin.set_fact:
+    qualify_templates: >-
+      {{ qualify_resources.stdout | from_json
+         | selectattr('type', 'eq', 'qemu')
+         | selectattr('node', 'eq', qualify_node.pve_node)
+         | selectattr('name', 'defined')
+         | selectattr('name', 'eq', qualify_image.artifact)
+         | selectattr('template', 'defined')
+         | selectattr('template', 'eq', 1)
+         | map(attribute='vmid') | map('int') | list }}
+
+- name: Require one sealed template in the template range
+  ansible.builtin.assert:
+    that:
+      - qualify_templates | length == 1
+      - qualify_templates[0] in range(9000, 9100)
+    fail_msg: >-
+      Expected one template named {{ qualify_image.artifact }} from 9000 to
+      9099, found {{ qualify_templates }}.
+    quiet: true
+
+- name: Record the template ID
+  ansible.builtin.set_fact:
+    qualify_artifact:
+      template_id: "{{ qualify_templates[0] }}"

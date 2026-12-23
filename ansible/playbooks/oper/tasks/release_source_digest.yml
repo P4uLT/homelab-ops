@@ -1,0 +1,17 @@
+---
+# The release gate compares the expected parent digest with the digest the
+# node read from the parent file. The comparison lives in its own file so a
+# local proof can run the real logic: the gate feeds the node value, the
+# proof feeds a value read from a local file.
+- name: Compare the parent digest
+  ansible.builtin.assert:
+    that:
+      - image_release_actual_digest | length > 0
+      - image_release_actual_digest == image_release_expected_digest.split(':', 1)[1]
+    fail_msg: >-
+      The parent {{ image_release_source_image }} on the node has digest
+      {{ image_release_actual_digest }}, expected
+      {{ image_release_expected_digest }}. The parent on the node doesn't
+      match the pin: restore the correct parent there, or fix the
+      recipe's source_checksum, before building again.
+    success_msg: "the parent digest matches the recipe"

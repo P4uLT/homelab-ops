@@ -90,7 +90,7 @@ tasks:
         msg: Private node file hosts/{{.HOST}}.local.pkrvars.hcl doesn't exist.
 
   validate:
-    desc: Discover and validate every supported recipe offline. Runs init first.
+    desc: Validate every discovered image recipe offline. Runs init first.
     preconditions:
       - sh: test -n {{.PKR_NODE_FILES | shellQuote}}
         msg: No public Packer node files were found.
@@ -115,6 +115,74 @@ tasks:
         vars:
           RECIPE: '{{.RECIPE}}'
       - task: validate-check-template
+      # The ID part of the release check, offline: no node, no HOST. A
+      # released version stays in its recipe; a build ID that belongs to
+      # another recipe fails here. RELEASE_REGISTRY is a test knob.
+      - for: {var: PKR_LXC_RECIPES, as: RECIPE}
+        task: release-ids
+        vars:
+          RECIPE: '{{.RECIPE}}'
+          REGISTRY_FILE: '{{.RELEASE_REGISTRY}}'
+      - for: {var: PKR_CLONE_RECIPES, as: RECIPE}
+        task: release-ids
+        vars:
+          RECIPE: '{{.RECIPE}}'
+          REGISTRY_FILE: '{{.RELEASE_REGISTRY}}'
+      - for: {var: PKR_ISO_RECIPES, as: RECIPE}
+        task: release-ids
+        vars:
+          RECIPE: '{{.RECIPE}}'
+          REGISTRY_FILE: '{{.RELEASE_REGISTRY}}'
+      - for: {var: PKR_QEMU_RECIPES, as: RECIPE}
+        task: release-ids
+        vars:
+          RECIPE: '{{.RECIPE}}'
+          REGISTRY_FILE: '{{.RELEASE_REGISTRY}}'
+
+  # Debconf only warns about an unknown type and still exits 0, so any
+  # output fails the check. validate stays offline, so it doesn't call this.
+  check-preseed:
+    desc: Check the format of every installer preseed. Needs Docker.
+    set: [pipefail]
+    vars:
+      PRESEEDS:
+        sh: >-
+          find packer/images -mindepth 3 -maxdepth 3 -type f
+          -name '*.pkrtpl' | LC_ALL=C sort
+    preconditions:
+      - sh: test -n {{.PRESEEDS | shellQuote}}
+        msg: No installer preseeds were found.
+    cmds:
+      - for: {var: PRESEEDS, as: PRESEED}
+        cmd: >-
+          docker run --rm --quiet --network none -i debian:trixie
+          debconf-set-selections -c < {{.PRESEED | shellQuote}} 2>&1
+          | { ! grep .; }
+
+  # The disk-check template has no recipe. The template reads the public key
+  # from the work directory with file(), and the communicator parses
+  # ssh_private_key_file at validate time, so the run creates a throwaway key
+  # there and removes the directory with the run.
+  validate-check-template:
+    internal: true
+    dir: packer
+    vars:
+      CHECK_UUID: '{{uuid}}'
+      WORK_DIR: '{{printf "%s/packer/builds/check/%s" .ROOT_DIR .CHECK_UUID}}'
+    cmds:
+      - cmd: mkdir -p {{.WORK_DIR}}
+      - defer: rm -rf {{.WORK_DIR}}
+      - cmd: >-
+          ssh-keygen -q -t ed25519 -N "" -f {{.WORK_DIR}}/check_key
+          -C validate@throwaway
+      - cmd: >-
+          packer validate
+          -var image_path=/validate/none.qcow2
+          -var work_directory={{.WORK_DIR | shellQuote}}
+          -var check_user=validate
+          -var build_account=validate-build
+          -var guest_playbook=image_check.yml
+          templates/qemu-check
 
   validate-node:
     internal: true
@@ -216,26 +284,6 @@ tasks:
           -var-file=hosts/{{.HOST}}.pkrvars.hcl
           templates/proxmox-iso
 
-  # Debconf only warns about an unknown type and still exits 0, so any
-  # output fails the check. validate stays offline, so it doesn't call this.
-  check-preseed:
-    desc: Check the format of every installer preseed. Needs Docker.
-    set: [pipefail]
-    vars:
-      PRESEEDS:
-        sh: >-
-          find packer/images -mindepth 3 -maxdepth 3 -type f
-          -name '*.pkrtpl' | LC_ALL=C sort
-    preconditions:
-      - sh: test -n {{.PRESEEDS | shellQuote}}
-        msg: No installer preseeds were found.
-    cmds:
-      - for: {var: PRESEEDS, as: PRESEED}
-        cmd: >-
-          docker run --rm --quiet --network none -i debian:trixie
-          debconf-set-selections -c < {{.PRESEED | shellQuote}} 2>&1
-          | { ! grep .; }
-
   validate-qemu-recipe:
     internal: true
     dir: packer
@@ -260,30 +308,148 @@ tasks:
           -var-file=images/{{.RECIPE}}.pkrvars.hcl
           templates/qemu
 
-  # The disk-check template has no recipe. The template reads the public key
-  # from the work directory with file(), and the communicator parses
-  # ssh_private_key_file at validate time, so the run creates a throwaway key
-  # there and removes the directory with the run.
-  validate-check-template:
+  # The release gate. Gate mode checks one recipe against the registry
+  # and, for lxc with a node, against the node itself. Plan mode writes
+  # the recipe list build-all runs and reports the registered versions.
+  # The build arguments reach the gate as one %q-quoted YAML scalar:
+  # ansible-core 2.21 YAML-parses a -e value, so a raw string with
+  # spaces arrives truncated.
+  release-gate:
     internal: true
-    dir: packer
-    vars:
-      CHECK_UUID: '{{uuid}}'
-      WORK_DIR: '{{printf "%s/packer/builds/check/%s" .ROOT_DIR .CHECK_UUID}}'
+    dir: ansible
+    requires:
+      vars: [RECIPE]
     cmds:
-      - cmd: mkdir -p {{.WORK_DIR}}
-      - defer: rm -rf {{.WORK_DIR}}
       - cmd: >-
-          ssh-keygen -q -t ed25519 -N "" -f {{.WORK_DIR}}/check_key
-          -C validate@throwaway
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e image_release_mode=gate
+          -e image_release_root={{.ROOT_DIR | shellQuote}}
+          -e image_release_recipe={{.RECIPE | shellQuote}}
+          {{- if .HOST}}
+          -e image_release_host={{.HOST | shellQuote}}
+          {{- end}}
+          {{- if .BUILD_ARGS}}
+          -e image_release_build_args={{ printf "%q" .BUILD_ARGS | shellQuote }}
+          {{- end}}
+          playbooks/oper/image_release.yml
+
+  release-plan:
+    internal: true
+    dir: ansible
+    requires:
+      vars: [PLAN_FILE]
+    cmds:
       - cmd: >-
-          packer validate
-          -var image_path=/validate/none.qcow2
-          -var work_directory={{.WORK_DIR | shellQuote}}
-          -var check_user=validate
-          -var build_account=validate-build
-          -var guest_playbook=image_check.yml
-          templates/qemu-check
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e image_release_mode=plan
+          -e image_release_root={{.ROOT_DIR | shellQuote}}
+          -e image_release_plan_file={{.PLAN_FILE | shellQuote}}
+          playbooks/oper/image_release.yml
+
+  # The ID part of the release check, one recipe: the build ID must not
+  # belong to another (image_id, builder, version). validate runs this
+  # offline. An empty REGISTRY_FILE means the committed registry.
+  release-ids:
+    internal: true
+    dir: ansible
+    requires:
+      vars: [RECIPE]
+    cmds:
+      - cmd: >-
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e image_release_mode=ids
+          -e image_release_root={{.ROOT_DIR | shellQuote}}
+          -e image_release_recipe={{.RECIPE | shellQuote}}
+          {{- if .REGISTRY_FILE}}
+          -e image_release_registry_file={{.REGISTRY_FILE | shellQuote}}
+          {{- end}}
+          playbooks/oper/image_release.yml
+
+  # The upload step of the release chain: a checked qemu disk into the
+  # node's import storage. The play hashes both sides, copies to a
+  # temporary name, and renames into place only when the digests agree.
+  # STORAGE names the import storage that holds the disk; the play refuses
+  # a storage without import content and never replaces a file.
+  upload:
+    desc: Copy a checked qemu disk to a node's import storage.
+    requires:
+      vars: [IMAGE, HOST, STORAGE]
+    preconditions:
+      - sh: '{{regexMatch "^[a-z0-9][a-z0-9-]*$" .HOST}}'
+        msg: HOST must be a safe lowercase name.
+      - sh: 'case {{ .IMAGE | shellQuote }} in /*) true ;; *) false ;; esac'
+        msg: IMAGE must be an absolute path.
+      - sh: test -f {{ .IMAGE | shellQuote }}
+        msg: IMAGE {{ .IMAGE }} isn't a regular file.
+    dir: ansible
+    cmds:
+      - cmd: >-
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e image_upload_root={{.ROOT_DIR | shellQuote}}
+          -e image_upload_image={{.IMAGE | shellQuote}}
+          -e image_upload_host={{.HOST | shellQuote}}
+          -e image_upload_storage={{.STORAGE | shellQuote}}
+          playbooks/oper/image_upload.yml
+
+  # The register step of the release chain: one qualified build into the
+  # registry. The play reads the manifest, the qualification beside it, and
+  # the node files itself. STORAGE names the import storage that holds a
+  # qemu disk. REGISTRY_FILE is a test knob: an empty value means the
+  # committed registry.
+  register:
+    desc: Add a qualified build to the registry. LXC hashes it on the node.
+    requires:
+      vars: [MANIFEST, HOST]
+    # A relative path starts at the repository root, not at ansible/.
+    vars:
+      MANIFEST_PATH: >-
+        {{if isAbs .MANIFEST}}{{.MANIFEST}}
+        {{- else}}{{joinPath .ROOT_DIR .MANIFEST}}{{end}}
+    preconditions:
+      - sh: '{{regexMatch "^[a-z0-9][a-z0-9-]*$" .HOST}}'
+        msg: HOST must be a safe lowercase name.
+      - sh: test -f {{.MANIFEST_PATH | shellQuote}}
+        msg: MANIFEST {{.MANIFEST}} isn't a readable file.
+    dir: ansible
+    cmds:
+      - cmd: >-
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e image_register_root={{.ROOT_DIR | shellQuote}}
+          -e image_register_manifest={{.MANIFEST_PATH | shellQuote}}
+          -e image_register_host={{.HOST | shellQuote}}
+          {{- if .STORAGE}}
+          -e image_register_storage={{.STORAGE | shellQuote}}
+          {{- end}}
+          {{- if .REGISTRY_FILE}}
+          -e image_register_registry_file={{.REGISTRY_FILE | shellQuote}}
+          {{- end}}
+          playbooks/oper/image_register.yml
+
+  # The qualify step of the release chain. The play reads the manifest and
+  # picks the checks from its builder: check-image here for a qemu disk, two
+  # throwaway guests on the node for the others.
+  qualify:
+    desc: Qualify a built candidate. PVE builders contact the node.
+    requires:
+      vars: [MANIFEST, HOST]
+    # A relative path starts at the repository root, not at ansible/.
+    vars:
+      MANIFEST_PATH: >-
+        {{if isAbs .MANIFEST}}{{.MANIFEST}}
+        {{- else}}{{joinPath .ROOT_DIR .MANIFEST}}{{end}}
+    preconditions:
+      - sh: '{{regexMatch "^[a-z0-9][a-z0-9-]*$" .HOST}}'
+        msg: HOST must be a safe lowercase name.
+      - sh: test -f {{.MANIFEST_PATH | shellQuote}}
+        msg: MANIFEST {{.MANIFEST}} isn't a readable file.
+    dir: ansible
+    cmds:
+      - cmd: >-
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e image_qualify_root={{.ROOT_DIR | shellQuote}}
+          -e image_qualify_manifest={{.MANIFEST_PATH | shellQuote}}
+          -e image_qualify_host={{.HOST | shellQuote}}
+          playbooks/oper/image_qualify.yml
 
   build-recipe:
     internal: true
@@ -300,8 +466,8 @@ tasks:
         sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f2
       DISTRO:
         sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f1
-      # The clone source block is proxmox-clone, the ISO one proxmox-iso,
-      # the LXC one proxmox-lxc, and the local one qemu.
+      # The VM source block is proxmox-clone, the ISO one proxmox-iso, the
+      # LXC one proxmox-lxc, and the local one qemu.
       ONLY_TARGET: >-
         {{- if eq .KIND "clone" -}}
         proxmox-clone.image
@@ -338,6 +504,15 @@ tasks:
       - task: check-recipe
         vars:
           RECIPE: '{{.RECIPE}}'
+      # The release gate refuses a registered version and a colliding
+      # build ID, and for lxc checks the node before the build writes.
+      # It also checks the build arguments: an override of what it
+      # checked fails the gate before packer build runs.
+      - task: release-gate
+        vars:
+          RECIPE: '{{.RECIPE}}'
+          HOST: '{{.HOST}}'
+          BUILD_ARGS: '{{.CLI_ARGS}}'
       - cmd: mkdir -p manifests/{{.BUILD_ID}}
       - cmd: >-
           packer build
@@ -395,7 +570,13 @@ tasks:
         msg: No Packer clone recipes were found.
       - sh: test -n {{.PKR_ISO_RECIPES | shellQuote}}
         msg: No Packer ISO recipes were found.
+    vars:
+      RELEASE_UUID: '{{uuid}}'
+      RELEASE_DIR: >-
+        {{printf "%s/packer/builds/release/%s" .ROOT_DIR .RELEASE_UUID}}
     cmds:
+      - defer: rm -rf {{.RELEASE_DIR}}
+      - cmd: mkdir -p {{.RELEASE_DIR}}
       - task: check-host
         vars:
           HOST: '{{.HOST}}'
@@ -408,21 +589,29 @@ tasks:
       - task: :ansible:galaxy
         vars:
           CLI_ARGS: ''
-      # The order keeps the chain: the LXC base before the Docker build,
-      # the clone and ISO builds after them.
-      - for: { var: PKR_LXC_RECIPES, as: RECIPE }
-        task: build-recipe
+      # The plan skips a recipe whose version the registry already holds:
+      # a released base would otherwise block a new docker build. It also
+      # keeps the order: lxc first, then clone, then iso.
+      - task: release-plan
         vars:
-          RECIPE: '{{.RECIPE}}'
+          PLAN_FILE: '{{.RELEASE_DIR}}/plan.txt'
+      - task: build-planned-recipes
+        vars:
+          PLAN_FILE: '{{.RELEASE_DIR}}/plan.txt'
           HOST: '{{.HOST}}'
           CLI_ARGS: '{{.CLI_ARGS}}'
-      - for: { var: PKR_CLONE_RECIPES, as: RECIPE }
-        task: build-recipe
-        vars:
-          RECIPE: '{{.RECIPE}}'
-          HOST: '{{.HOST}}'
-          CLI_ARGS: '{{.CLI_ARGS}}'
-      - for: { var: PKR_ISO_RECIPES, as: RECIPE }
+
+  # The plan file holds one recipe selector per line. This task reads it
+  # when it starts, after the plan task has run.
+  build-planned-recipes:
+    internal: true
+    requires:
+      vars: [PLAN_FILE, HOST]
+    vars:
+      RECIPES:
+        sh: cat {{.PLAN_FILE | shellQuote}}
+    cmds:
+      - for: {var: RECIPES, as: RECIPE}
         task: build-recipe
         vars:
           RECIPE: '{{.RECIPE}}'
@@ -485,6 +674,9 @@ tasks:
       - task: check-image-compare
         vars:
           WORK_DIR: '{{.WORK_DIR}}'
+          # The qualification passes RECORDS_FILE: the comparison play then
+          # writes the two clone build records for it to compare.
+          RECORDS_FILE: '{{.RECORDS_FILE | default ""}}'
       - cmd: sha256sum --check {{.WORK_DIR}}/image.sha256
 
   # The comparison play reads the two fact files after Packer. It runs from
@@ -493,10 +685,16 @@ tasks:
   check-image-compare:
     internal: true
     dir: ansible
+    vars:
+      RECORDS_VAR: >-
+        {{- if .RECORDS_FILE}}
+        -e image_check_records_file={{.RECORDS_FILE | shellQuote}}
+        {{- end}}
     cmds:
       - cmd: >-
           uv run ansible-playbook -i localhost, --limit localhost
           -e work_directory={{.WORK_DIR | shellQuote}}
+          {{.RECORDS_VAR}}
           playbooks/oper/image_check.yml
 
   # Compare two finished disks. The owner accepts no drift between VM

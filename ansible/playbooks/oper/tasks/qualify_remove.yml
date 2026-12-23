@@ -1,0 +1,40 @@
+---
+# Nothing here stops the loop: each guest gets its attempt, and the caller
+# fails on the leftovers. A guest without the marker isn't ours any more.
+- name: Read the description of the guest
+  ansible.builtin.command:
+    argv: [pvesh, get, "{{ qualify_path }}/config", --output-format, json]
+  delegate_to: "{{ image_qualify_host }}"
+  changed_when: false
+  failed_when: false
+  register: qualify_config
+  vars:
+    qualify_path: "/nodes/{{ qualify_node.pve_node }}/{{ qualify_kind }}/{{ qualify_id }}"
+
+- name: Remove the guest that carries our marker
+  when:
+    - qualify_config.rc | default(1) == 0
+    - (qualify_config.stdout | from_json).description | default('') | trim == qualify_marker
+  vars:
+    qualify_tool: "{{ 'pct' if qualify_kind == 'lxc' else 'qm' }}"
+  block:
+    # A stopped guest refuses the stop. The destroy is what must succeed.
+    - name: Stop the guest
+      ansible.builtin.command:
+        argv: ["{{ qualify_tool }}", stop, "{{ qualify_id }}"]
+      delegate_to: "{{ image_qualify_host }}"
+      changed_when: true
+      failed_when: false
+
+    - name: Destroy the guest
+      ansible.builtin.command:
+        argv: ["{{ qualify_tool }}", destroy, "{{ qualify_id }}", --purge, "1"]
+      delegate_to: "{{ image_qualify_host }}"
+      changed_when: true
+      failed_when: false
+      register: qualify_destroy
+
+- name: Record a guest that stays
+  ansible.builtin.set_fact:
+    qualify_leftovers: "{{ qualify_leftovers + [qualify_id] }}"
+  when: qualify_destroy.rc | default(1) != 0

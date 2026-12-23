@@ -1,0 +1,563 @@
+# code: language=ansible
+---
+# The upload step of the release chain. It copies one checked qemu disk to
+# the node's import storage, under the name the registry will resolve.
+#
+# The copy never lands on the final name directly: the play hashes the disk
+# on this machine, copies it to a temporary name in the storage's import
+# directory, hashes the copy on the node, and renames it into place only
+# when both digests agree. Ansible may retry a broken transfer by another
+# method; the node's hash verifies the copy, so only a verified disk is
+# published. An existing file is refused, never replaced, and the rename
+# treats the final name as a file, never as a directory.
+#
+# From the temporary name onward, every node task captures an unreachable
+# result, and the guard below it turns the loss into a local failure that
+# names the node alias and the failed step. The cleanup gets bounded
+# attempts at this run's temporary file. A lost rename acknowledgement
+# reports that the final file may exist, with the digest to compare before
+# a retry: publication is uncertain then, not empty.
+#
+# The play reads the private node file itself, by the login the
+# qualification uses: a key, or an SSH agent. Normal runs and refusals hide
+# the private values: the tasks that run on the node stay silent under
+# no_log. An Ansible transport warning may show the node address in the
+# operator's terminal and in the git-ignored local log; the play doesn't
+# hide transport warnings.
+
+- name: Upload a checked qemu disk to a node
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    image_upload_storage: ""
+    image_upload_temp_created: false
+
+  tasks:
+    - name: Require the root, the disk, the node, and the storage
+      ansible.builtin.assert:
+        that:
+          - image_upload_root | default("") | length > 0
+          - image_upload_image | default("") | length > 0
+          - image_upload_host | default("") | length > 0
+          - image_upload_storage | default("") | length > 0
+        fail_msg: >-
+          image_upload_root must name the repository root,
+          image_upload_image an absolute disk path, image_upload_host the
+          node that will hold the disk, and image_upload_storage the node's
+          import storage that holds it.
+        quiet: true
+
+    - name: Refuse a relative disk path
+      ansible.builtin.assert:
+        that:
+          - image_upload_image is match('^/')
+        fail_msg: >-
+          image_upload_image must be an absolute path. A relative path
+          resolves against whichever directory runs the play, not against
+          the build directory.
+        quiet: true
+
+    - name: Set the disk file name
+      ansible.builtin.set_fact:
+        image_upload_file_name: "{{ image_upload_image | basename }}"
+
+    - name: Refuse an unsafe disk file name
+      ansible.builtin.assert:
+        that:
+          - image_upload_file_name is match('^[A-Za-z0-9][A-Za-z0-9._-]*$')
+        fail_msg: >-
+          The disk file name {{ image_upload_file_name }} isn't safe: start
+          it with a letter or a digit, and keep it to letters, digits,
+          dots, underscores, and dashes.
+        quiet: true
+
+    - name: Stat the disk
+      ansible.builtin.stat:
+        path: "{{ image_upload_image }}"
+      register: image_upload_disk_stat
+
+    - name: Require a readable disk
+      ansible.builtin.assert:
+        that:
+          - image_upload_disk_stat.stat.exists
+          - image_upload_disk_stat.stat.isreg
+        fail_msg: "The disk {{ image_upload_image }} is missing."
+        quiet: true
+
+    - name: Hash the disk on this machine
+      ansible.builtin.stat:
+        path: "{{ image_upload_image }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      register: image_upload_disk_checksum
+
+    - name: Require a SHA-256 digest
+      ansible.builtin.assert:
+        that:
+          - image_upload_disk_checksum.stat.checksum is match('^[0-9a-f]{64}$')
+        fail_msg: >-
+          The digest of {{ image_upload_image }} isn't a SHA-256. The upload
+          copies the disk only after both sides agree on its bytes.
+        quiet: true
+
+    - name: Set the local digest
+      ansible.builtin.set_fact:
+        image_upload_local_digest: "{{ image_upload_disk_checksum.stat.checksum }}"
+
+    # The receipt goes beside the qualification of the build, so the upload
+    # reads the build identity from the manifest beside the disk's build
+    # directory. Both refusals run before any node contact.
+    - name: Derive the build directory of the disk
+      ansible.builtin.set_fact:
+        image_upload_build_id: "{{ image_upload_image | dirname | basename }}"
+        image_upload_disk_dir: "{{ image_upload_image | dirname }}"
+
+    - name: Require the disk under its build directory
+      ansible.builtin.assert:
+        that:
+          - image_upload_build_id | length > 0
+          - >-
+            image_upload_disk_dir == image_upload_root ~
+            "/packer/builds/qemu/" ~ image_upload_build_id
+        fail_msg: >-
+          image_upload_image must sit under the build directory the qemu
+          build writes: <root>/packer/builds/qemu/<build ID>. The upload
+          receipt goes beside the qualification of that build.
+        quiet: true
+
+    - name: Stat the manifest of the build
+      ansible.builtin.stat:
+        path: "{{ image_upload_root }}/packer/manifests/{{ image_upload_build_id }}/packer.json"
+      register: image_upload_manifest_stat
+
+    - name: Refuse a disk without its build manifest
+      ansible.builtin.assert:
+        that:
+          - image_upload_manifest_stat.stat.exists
+          - image_upload_manifest_stat.stat.isreg
+        fail_msg: >-
+          The manifest of build {{ image_upload_build_id }} is missing beside
+          the disk. The upload receipt needs the image and version the build
+          recorded.
+        quiet: true
+
+    - name: Read the manifest
+      ansible.builtin.set_fact:
+        image_upload_manifest_json: >-
+          {{ lookup("file", image_upload_root ~ "/packer/manifests/"
+                    ~ image_upload_build_id ~ "/packer.json") | from_json }}
+
+    - name: Require one qemu build named like the disk
+      ansible.builtin.assert:
+        that:
+          - image_upload_manifest_json.builds | default([]) | length == 1
+          - >-
+            (image_upload_manifest_json.builds[0].custom_data | default({})).builder
+            | default("") == "qemu"
+          - >-
+            (image_upload_manifest_json.builds[0].custom_data | default({})).artifact
+            | default("") == image_upload_file_name
+        fail_msg: >-
+          The manifest of build {{ image_upload_build_id }} doesn't hold one
+          qemu build named {{ image_upload_file_name }}. Check that the disk
+          comes from this build.
+        quiet: true
+
+    - name: Set the identity of the build
+      ansible.builtin.set_fact:
+        image_upload_image_id: >-
+          {{ (image_upload_manifest_json.builds[0].custom_data | default({})).image_id | default("") }}
+        image_upload_image_version: >-
+          {{ (image_upload_manifest_json.builds[0].custom_data | default({})).version | default("") }}
+        image_upload_receipt_path: >-
+          {{ image_upload_root }}/packer/manifests/{{ image_upload_build_id }}/upload-receipt.json
+
+    - name: Read the private node facts
+      ansible.builtin.set_fact:
+        image_upload_private_text: >-
+          {{ lookup("file", image_upload_root ~ "/packer/hosts/"
+                    ~ image_upload_host ~ ".local.pkrvars.hcl") }}
+      no_log: true
+
+    - name: Parse the SSH facts from the private node file
+      ansible.builtin.set_fact:
+        image_upload_ssh_host: >-
+          {{ (image_upload_private_text
+              | regex_findall('(?m)^pve_ssh_host\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_upload_ssh_user: >-
+          {{ (image_upload_private_text
+              | regex_findall('(?m)^pve_ssh_user\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_upload_ssh_key_path: >-
+          {{ (image_upload_private_text
+              | regex_findall('(?m)^pve_ssh_key_path\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_upload_ssh_agent_auth: >-
+          {{ (image_upload_private_text
+              | regex_findall('(?m)^pve_ssh_agent_auth\s*=\s*(true|false)')
+              + [""])[0] }}
+      no_log: true
+
+    - name: Require the node address and user
+      ansible.builtin.assert:
+        that:
+          - image_upload_ssh_host | length > 0
+          - image_upload_ssh_user | length > 0
+        fail_msg: >-
+          The node file hosts/{{ image_upload_host }}.local.pkrvars.hcl
+          doesn't set pve_ssh_host or pve_ssh_user.
+        quiet: true
+
+    # A password-only file doesn't establish the play's login, and no value
+    # of the private file reaches a message or a log.
+    - name: Require a key or an agent for the node login
+      ansible.builtin.assert:
+        that:
+          - image_upload_ssh_key_path | length > 0
+            or image_upload_ssh_agent_auth == "true"
+        fail_msg: >-
+          The node file hosts/{{ image_upload_host }}.local.pkrvars.hcl
+          sets neither pve_ssh_key_path nor pve_ssh_agent_auth. Upload logs
+          in by key or by SSH agent; a password-only file doesn't establish
+          that login.
+        quiet: true
+
+    - name: Add the PVE node to the play with its key
+      ansible.builtin.add_host:
+        name: "{{ image_upload_host }}"
+        ansible_host: "{{ image_upload_ssh_host }}"
+        ansible_user: "{{ image_upload_ssh_user }}"
+        ansible_private_key_file: "{{ image_upload_ssh_key_path }}"
+        ansible_connection: ssh
+        # Pipelining off for this host: a connection lost mid-task then
+        # fails through the censored connection-error path instead of the
+        # raw transfer error.
+        ansible_pipelining: false
+      when: image_upload_ssh_key_path | length > 0
+
+    - name: Add the PVE node to the play with the SSH agent
+      ansible.builtin.add_host:
+        name: "{{ image_upload_host }}"
+        ansible_host: "{{ image_upload_ssh_host }}"
+        ansible_user: "{{ image_upload_ssh_user }}"
+        ansible_connection: ssh
+        ansible_pipelining: false
+      when: image_upload_ssh_key_path | length == 0
+
+    # ------------------------------------------------------------------
+    # The node half. The tasks before the temporary name exists fail the
+    # play on a lost connection; nothing has landed on the node yet. From
+    # the temporary name onward, every node task captures an unreachable
+    # result, and its guard turns the loss into a local failure. The
+    # always section gives the cleanup bounded attempts at this run's
+    # file, and nothing else.
+    # ------------------------------------------------------------------
+    - name: Copy the disk and place it under its final name
+      block:
+        - name: Read the storage configuration on the node
+          ansible.builtin.command:
+            argv: [pvesh, get, "/storage/{{ image_upload_storage }}", --output-format, json]
+          delegate_to: "{{ image_upload_host }}"
+          changed_when: false
+          no_log: true
+          failed_when: false
+          register: image_upload_storage_config_json
+
+        - name: Require the storage configuration read
+          ansible.builtin.assert:
+            that:
+              - image_upload_storage_config_json.rc == 0
+            fail_msg: >-
+              Reading the storage configuration on the node failed for
+              storage {{ image_upload_storage }} on {{ image_upload_host }}.
+              Check that the storage exists on the node and that the login
+              can read its configuration.
+            quiet: true
+
+        - name: Refuse a storage without import content
+          ansible.builtin.assert:
+            that:
+              - "'import' in image_upload_storage_contents"
+            fail_msg: >-
+              Storage {{ image_upload_storage }} doesn't allow import
+              content. The upload copies the disk into the storage's import
+              directory, so the storage must list import among its content
+              types.
+            quiet: true
+          vars:
+            image_upload_storage_contents: >-
+              {{ (image_upload_storage_config_json.stdout | from_json)
+                 .content | default('') | split(',') }}
+
+        - name: Resolve the final path on the node
+          ansible.builtin.command:
+            argv: [pvesm, path, "{{ image_upload_storage }}:import/{{ image_upload_file_name }}"]
+          delegate_to: "{{ image_upload_host }}"
+          changed_when: false
+          no_log: true
+          register: image_upload_final_path
+
+        - name: Set the final path
+          ansible.builtin.set_fact:
+            image_upload_final: "{{ image_upload_final_path.stdout | trim }}"
+            image_upload_dir: "{{ image_upload_final_path.stdout | trim | regex_replace('/[^/]+$', '') }}"
+
+        - name: Require an absolute path from pvesm
+          ansible.builtin.assert:
+            that:
+              - image_upload_final is match('^/')
+            fail_msg: >-
+              pvesm path didn't return an absolute path for
+              {{ image_upload_storage }}:import/{{ image_upload_file_name }}.
+            quiet: true
+
+        - name: Refuse to replace a file the storage already holds
+          ansible.builtin.stat:
+            path: "{{ image_upload_final }}"
+          delegate_to: "{{ image_upload_host }}"
+          no_log: true
+          register: image_upload_final_stat
+
+        - name: Refuse a second copy of the same disk
+          ansible.builtin.assert:
+            that:
+              - not image_upload_final_stat.stat.exists
+            fail_msg: >-
+              {{ image_upload_final }} already exists on
+              {{ image_upload_host }}. The upload never replaces a file:
+              register the build under a new version, or remove the file by
+              hand after you confirm nothing uses it.
+            quiet: true
+
+        # The import directory may not exist yet: a storage carries the
+        # import content type before it carries the directory.
+        - name: Create the import directory
+          ansible.builtin.file:
+            path: "{{ image_upload_dir }}"
+            state: directory
+            mode: "0755"
+          delegate_to: "{{ image_upload_host }}"
+          changed_when: false
+          no_log: true
+
+        - name: Name the temporary file this run will create
+          ansible.builtin.set_fact:
+            image_upload_temp: >-
+              {{ image_upload_dir }}/{{ image_upload_file_name }}.part-{{
+              lookup('community.general.random_string', length=32, special=false) }}
+            image_upload_temp_created: true
+
+        - name: Copy the disk to the temporary file
+          ansible.builtin.copy:
+            src: "{{ image_upload_image }}"
+            dest: "{{ image_upload_temp }}"
+            mode: "0644"
+          delegate_to: "{{ image_upload_host }}"
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_copy_step
+
+        - name: Fail when the copy lost the connection
+          ansible.builtin.fail:
+            msg: >-
+              The connection to {{ image_upload_host }} was lost during the
+              copy. The run stops here and the cleanup gets its attempts in
+              the always section. If {{ image_upload_temp }} remains on the
+              node, remove it by hand. Nothing was published under the final
+              name: the run stopped before the rename.
+          when: image_upload_copy_step.unreachable | default(false)
+
+        - name: Hash the temporary file on the node
+          ansible.builtin.command:
+            argv: [sha256sum, "{{ image_upload_temp }}"]
+          delegate_to: "{{ image_upload_host }}"
+          changed_when: false
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_hash_step
+
+        - name: Fail when the hash lost the connection
+          ansible.builtin.fail:
+            msg: >-
+              The connection to {{ image_upload_host }} was lost while the
+              node hashed the copy. The run stops here and the cleanup gets
+              its attempts in the always section. If
+              {{ image_upload_temp }} remains on the node, remove it by
+              hand. Nothing was published under the final name: the run
+              stopped before the rename.
+          when: image_upload_hash_step.unreachable | default(false)
+
+        - name: Refuse a disk whose bytes changed on the way
+          ansible.builtin.assert:
+            that:
+              - image_upload_hash_step.stdout.split()[0] == image_upload_local_digest
+            fail_msg: >-
+              The digest of the copied file doesn't match the disk: local
+              {{ image_upload_local_digest }}, node
+              {{ image_upload_hash_step.stdout.split()[0] }}. The run
+              removes the temporary file and leaves nothing under the final
+              name.
+            quiet: true
+
+        # mv -n never replaces an existing file, and -T treats the final
+        # name as a file, so a directory racing the rename fails here
+        # instead of receiving the temporary file.
+        - name: Rename the temporary file into place
+          ansible.builtin.command:
+            argv: [mv, -nT, --, "{{ image_upload_temp }}", "{{ image_upload_final }}"]
+          delegate_to: "{{ image_upload_host }}"
+          changed_when: true
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_rename_step
+
+        - name: Fail when the rename lost its acknowledgement
+          ansible.builtin.fail:
+            msg: >-
+              The connection to {{ image_upload_host }} was lost while the
+              rename ran. The final file {{ image_upload_final }} may exist
+              on the node: publication is uncertain. Compare its SHA-256
+              with the disk's local digest {{ image_upload_local_digest }}
+              before you retry: run sha256sum on the node and read the
+              first field. The temporary file {{ image_upload_temp }} is
+              gone if the rename ran; the cleanup removes it otherwise.
+          when: image_upload_rename_step.unreachable | default(false)
+
+        - name: Stat the temporary file after the rename
+          ansible.builtin.stat:
+            path: "{{ image_upload_temp }}"
+          delegate_to: "{{ image_upload_host }}"
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_temp_after
+
+        - name: Fail when the post-rename check lost the connection
+          ansible.builtin.fail:
+            msg: >-
+              The connection to {{ image_upload_host }} was lost while the
+              run checked the temporary path after the rename. The rename
+              reported success, so {{ image_upload_final }} may hold the
+              file: compare its SHA-256 with
+              {{ image_upload_local_digest }} before you retry.
+          when: image_upload_temp_after.unreachable | default(false)
+
+        - name: Refuse a rename the storage didn't allow
+          ansible.builtin.assert:
+            that:
+              - not image_upload_temp_after.stat.exists
+            fail_msg: >-
+              The final name appeared during the copy, and the rename
+              didn't replace it. The run removes the temporary file; nothing
+              was written under the final name.
+            quiet: true
+
+        - name: Confirm the file is in place
+          ansible.builtin.stat:
+            path: "{{ image_upload_final }}"
+            follow: false
+          delegate_to: "{{ image_upload_host }}"
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_placed_stat
+
+        - name: Fail when the final check lost the connection
+          ansible.builtin.fail:
+            msg: >-
+              The connection to {{ image_upload_host }} was lost while the
+              run confirmed the final file. The rename succeeded and the
+              temporary file is gone, so {{ image_upload_final }} holds the
+              file: compare its SHA-256 with {{ image_upload_local_digest }}
+              before you retry.
+          when: image_upload_placed_stat.unreachable | default(false)
+
+        - name: Require a regular file under its final name
+          ansible.builtin.assert:
+            that:
+              - image_upload_placed_stat.stat.isreg
+            fail_msg: >-
+              The rename reported success, but {{ image_upload_final }} is
+              not a regular file on {{ image_upload_host }}.
+            quiet: true
+
+      always:
+        # The retry knobs don't re-run an unreachable task, so the attempts
+        # are gated explicitly: each runs only while the previous stayed
+        # unreachable. The pauses give a returning node a window to answer
+        # between attempts. A cleanup that stays unreachable
+        # doesn't hide the run's failure, because the guard above already
+        # failed the play.
+        - name: Remove the temporary file this run created
+          ansible.builtin.file:
+            path: "{{ image_upload_temp }}"
+            state: absent
+          delegate_to: "{{ image_upload_host }}"
+          when: image_upload_temp_created | default(false)
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_cleanup_first
+
+        - name: Pause before the second cleanup attempt
+          ansible.builtin.pause:
+            prompt: Pausing before the next cleanup attempt.
+            seconds: 3
+          when:
+            - image_upload_temp_created | default(false)
+            - image_upload_cleanup_first.unreachable | default(false)
+
+        - name: Try the cleanup again while the node stays unreachable
+          ansible.builtin.file:
+            path: "{{ image_upload_temp }}"
+            state: absent
+          delegate_to: "{{ image_upload_host }}"
+          when:
+            - image_upload_temp_created | default(false)
+            - image_upload_cleanup_first.unreachable | default(false)
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_cleanup_second
+
+        - name: Pause before the third cleanup attempt
+          ansible.builtin.pause:
+            prompt: Pausing before the next cleanup attempt.
+            seconds: 3
+          when:
+            - image_upload_temp_created | default(false)
+            - image_upload_cleanup_second.unreachable | default(false)
+
+        - name: Try the cleanup once more while the node stays unreachable
+          ansible.builtin.file:
+            path: "{{ image_upload_temp }}"
+            state: absent
+          delegate_to: "{{ image_upload_host }}"
+          when:
+            - image_upload_temp_created | default(false)
+            - image_upload_cleanup_second.unreachable | default(false)
+          no_log: true
+          ignore_unreachable: true
+          register: image_upload_cleanup_third
+
+    # The receipt ties the node's copy to this build. The digest is the one
+    # the node read after the copy, so register can refuse a publication
+    # that doesn't match the qualified disk.
+    - name: Write the upload receipt beside the qualification
+      ansible.builtin.copy:
+        content: >-
+          {{ {'image': image_upload_image_id,
+              'version': image_upload_image_version,
+              'host': image_upload_host,
+              'storage': image_upload_storage,
+              'volume': image_upload_file_name,
+              'sha256': image_upload_hash_step.stdout.split()[0]}
+             | to_nice_json ~ '\n' }}
+        dest: "{{ image_upload_receipt_path }}"
+        mode: "0644"
+
+    - name: Report the uploaded disk
+      ansible.builtin.debug:
+        msg: >-
+          Uploaded {{ image_upload_file_name }} ({{ image_upload_local_digest }})
+          to {{ image_upload_host }} storage {{ image_upload_storage }},
+          content import. Register the build with that storage.

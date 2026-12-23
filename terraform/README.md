@@ -141,6 +141,15 @@ ownership. A workload references the entry by label.
 A `template_id` entry clones an externally owned template. It carries no file
 and no download.
 
+A version pin resolves an image through the build registry. Add the pin to
+`image_pins` in the committed `images.auto.tfvars`. The pin names the
+`image_id`, the `builder`, and the `version`. The registry in
+`packer/images/registry.json` maps that triple to the artifact this node
+holds. A clone or ISO artifact is a template ID. A qemu artifact is an
+import file, resolved as `storage:import/name.qcow2`. A pinned catalogue
+entry carries only `bios`, `cloud_init`, and `ansible` capabilities. Give
+it no file, download, or direct `template_id`.
+
 The download itself uses the PVE API. For an `iso` volume, bpg connects to the
 hypervisor over SSH to import and attach the disk. With an `import` volume, PVE
 performs the import through its API. The API token and SSH key are separate
