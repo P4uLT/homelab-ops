@@ -96,16 +96,20 @@ For `tf-test`, the leaf is `grp_servers_immutable_lxc_tf_test` under
 underscores.
 
 The container needs no address of its own.
-`community.proxmox.proxmox_pct_remote` reaches the node over SSH with root
-rights through sudo and runs `pct exec` inside the container. The node comes
-from `proxmox_node`, and the node's address comes from the node's own
-inventory. The plugin can't reach a VM.
+`community.proxmox.proxmox_pct_remote` opens SSH to the node and runs
+`pct exec` there with root rights. The account on the node needs `sudo`
+without a password. The connection is set once, in
+`ansible/inventory/servers/group_vars/grp_servers_immutable_lxc/vars.yml`,
+with the address and the account of the node. The plugin can't reach a VM.
 
 `ansible/playbooks/servers/system/workload_preflight.yml` requires the node
 and the container ID before connecting and a regular image marker before
 system configuration. Apply the root: it writes the fragment, and the plan
 shows the file before the apply. No secrets file carries a container address.
-`ansible_user` comes from `ansible/inventory/servers/group_vars/all/vars.yml`.
+
+The fleet account name comes from
+`ansible/inventory/servers/group_vars/all/vars.yml`. A rename means editing that
+file and the account in both inventories' secrets.
 
 **Node console access.** Images don't include a shared password.
 PVE shell mode doesn't require one. From the node:

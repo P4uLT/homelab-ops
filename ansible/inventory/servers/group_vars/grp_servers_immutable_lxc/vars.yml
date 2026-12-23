@@ -1,11 +1,10 @@
 ---
-# Containers join through their node: community.proxmox.proxmox_pct_remote
-# reaches the node over SSH with root rights through sudo and runs pct exec
-# inside the container, so a container needs no address of its own. The node
-# comes from proxmox_node in the generated fragment; the node's address comes
-# from its own inventory. The plugin can't reach a VM.
+# A container is entered by its ID, through its node: SSH to the node, then
+# pct exec under sudo. So the address and the account below are the node's,
+# and proxmox_node comes from the generated fragment.
 #
-# The lookup stays tolerant: a missing or unknown node resolves to an empty
-# address, so the preflight names it clearly before the connection can fail.
+# An unknown node gives empty values instead of an error, so the preflight
+# can name the problem before any connection.
 ansible_connection: community.proxmox.proxmox_pct_remote
 ansible_host: "{{ hostvars.get(proxmox_node | default(''), {}).ansible_host | default('') }}"
+ansible_user: "{{ hostvars.get(proxmox_node | default(''), {}).ansible_user | default('') }}"

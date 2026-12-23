@@ -8,6 +8,19 @@
   become: false
   gather_facts: false
   tasks:
+    # A fragment from an older layout would otherwise skip every check below.
+    - name: Require a system type group
+      ansible.builtin.assert:
+        that:
+          - >-
+            group_names | intersect(['grp_servers_immutable_lxc',
+            'grp_servers_immutable_vm']) | length == 1
+        fail_msg: >-
+          {{ inventory_hostname }} must be in grp_servers_immutable_lxc or
+          grp_servers_immutable_vm. Apply the node's OpenTofu root to write its
+          inventory fragment again.
+        quiet: true
+
     - name: Require a container node that exists in the inventory
       ansible.builtin.assert:
         that:

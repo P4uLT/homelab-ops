@@ -1,9 +1,8 @@
 # The Ansible side of this root. An apply writes the inventory fragment that
 # makes each workload a fleet host: its group, its name, and its VM or
-# container ID. A container also carries its node: the connection plugin
-# reaches it over SSH on the node, with root rights through sudo, and runs
-# pct exec; it can't reach a VM. No address enters the file: a VM keeps SSH
-# and stores its address in the leaf's encrypted variables.
+# container ID. A container also carries its node, which Ansible enters it
+# through. No address enters the file: a VM's address is a secret and lives in
+# its group's secrets.sops.yaml.
 #
 # One file per node: a shared file would be rewritten by whichever root
 # applied last, and the other node's workloads would disappear from it.
