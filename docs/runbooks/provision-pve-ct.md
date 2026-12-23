@@ -27,6 +27,9 @@ Then create `terraform/proxmox/jarvis/jarvis.local.auto.tfvars` from
 - `pve_endpoint`: the node address on your LAN, port 8006.
 - `pve_api_token`: the full token value, `terraform-prov@pve!tf=<secret>`.
 
+The example starts with empty maps. Copy one of its LXC cases over
+`lxc_workloads`, then set the ID and the archive.
+
 The root sets `insecure = true` for PVE's self-signed certificate.
 
 ## Apply the first container
@@ -37,8 +40,7 @@ Get owner approval before planning:
 task tf:proxmox-jarvis-plan
 ```
 
-Expect one container to add and no unrelated infrastructure change. The
-example uses the Docker image. After separate approval, apply:
+Expect one container to add and no unrelated infrastructure change. After separate approval, apply:
 
 ```sh
 task tf:proxmox-jarvis-apply -- -auto-approve

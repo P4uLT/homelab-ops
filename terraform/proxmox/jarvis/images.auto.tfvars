@@ -7,9 +7,9 @@
 # source. An LXC workload references the pin label directly; a VM workload
 # references the catalogue label. Example:
 # image_pins = {
-#   debian-13-base = {
+#   debian-13-source = {
 #     image_id = "debian-13-base"
-#     builder  = "clone"
+#     builder  = "qemu"
 #     version  = "2026.12.23.0"
 #   }
 # }
