@@ -33,6 +33,8 @@ resource "proxmox_virtual_environment_role" "terraform_provisioning" {
     "VM.Config.Memory",
     "VM.Config.Network",
     "VM.Config.Options",
+    # Packer types the boot command of an ISO build through the VM console.
+    "VM.Console",
     "VM.GuestAgent.Audit",
     "VM.Migrate",
     "VM.PowerMgmt",

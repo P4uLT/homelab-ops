@@ -25,3 +25,16 @@ run "fresh_node_has_no_imports" {
     error_message = "A fresh node must plan the access chain without imports."
   }
 }
+
+run "the_role_can_type_a_boot_command" {
+  command = plan
+
+  variables {
+    adopt_existing_access = false
+  }
+
+  assert {
+    condition     = contains(proxmox_virtual_environment_role.terraform_provisioning.privileges, "VM.Console")
+    error_message = "The role must carry VM.Console: an ISO build types its boot command."
+  }
+}
