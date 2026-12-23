@@ -16,13 +16,16 @@ build {
     extra_arguments = [
       "-i", "${local.repository_root}/ansible/inventory/builders",
       "--limit", var.ansible_limit,
+      # The generated inventory carries the proxy port, not the node's.
       "--extra-vars", jsonencode({
         ansible_host             = var.pve_ssh_host
         ansible_user             = var.pve_ssh_user
         ansible_private_key_file = var.pve_ssh_key_path
-        proxmox_vmid             = var.build_ctid
+        ansible_port             = 22
+        proxmox_vmid             = var.build_vmid
         image_finalize_name      = var.image_id
-        image_finalize_version   = var.build_id
+        image_finalize_version   = var.version
+        image_finalize_build_id  = var.build_id
         image_finalize_parent    = local.parent_volume
       }),
     ]

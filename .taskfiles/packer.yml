@@ -7,8 +7,13 @@ version: "3"
 
 vars:
   PKR_BACKENDS: [proxmox-lxc]
-  PKR_RECIPES:
+  PKR_LXC_RECIPES:
     sh: find packer/images -mindepth 3 -maxdepth 3 -type f -path '*/lxc/*.pkrvars.hcl' -printf '%P\n' | sed 's/\.pkrvars\.hcl$//' | LC_ALL=C sort
+  PKR_NODE_FILES:
+    sh: >-
+      find packer/hosts -mindepth 1 -maxdepth 1 -type f
+      -name '*.pkrvars.hcl' ! -name '*.local.pkrvars.hcl' -printf '%f\n'
+      | sed 's/\.pkrvars\.hcl$//' | LC_ALL=C sort
 
 tasks:
   fmt:
@@ -57,20 +62,37 @@ tasks:
   validate:
     desc: Discover and validate every supported LXC recipe offline. Runs init first.
     preconditions:
-      - sh: test -n {{.PKR_RECIPES | shellQuote}}
+      - sh: test -n {{.PKR_NODE_FILES | shellQuote}}
+        msg: No public Packer node files were found.
+      - sh: test -n {{.PKR_LXC_RECIPES | shellQuote}}
         msg: No Packer LXC recipes were found.
     cmds:
       - task: init
-      - for: { var: PKR_RECIPES, as: RECIPE }
-        task: validate-recipe
+      # One public node file, one run of every recipe against it.
+      - for: { var: PKR_NODE_FILES, as: HOST }
+        task: validate-node
+        vars:
+          HOST: '{{.HOST}}'
+
+  validate-node:
+    internal: true
+    requires:
+      vars: [HOST]
+    cmds:
+      - for: { var: PKR_LXC_RECIPES, as: RECIPE }
+        task: validate-lxc-recipe
         vars:
           RECIPE: '{{.RECIPE}}'
+          HOST: '{{.HOST}}'
 
-  validate-recipe:
+  validate-lxc-recipe:
     internal: true
     dir: packer
     requires:
-      vars: [RECIPE]
+      vars: [RECIPE, HOST]
+    vars:
+      DISTRO:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f1
     cmds:
       - task: check-recipe
         vars:
@@ -83,8 +105,9 @@ tasks:
           -var 'build_id=20261012T220000Z-11111111-1111-4111-8111-111111111111'
           -var 'source_revision=556d114223c949e0bbd55f48c6e106d1bcd7c3b4'
           -var {{printf "manifest_path=%s/packer/manifests/validate/%s/packer.json" .ROOT_DIR (replace "/" "-" .RECIPE) | shellQuote}}
+          -var-file=images/{{.DISTRO}}/distro.pkrvars.hcl
           -var-file=images/{{.RECIPE}}.pkrvars.hcl
-          -var-file=hosts/jarvis.pkrvars.hcl
+          -var-file=hosts/{{.HOST}}.pkrvars.hcl
           templates/proxmox-lxc
 
   build-recipe:
@@ -98,6 +121,8 @@ tasks:
       BUILD_ID: '{{.BUILD_TIMESTAMP}}-{{uuid}}'
       SOURCE_REVISION:
         sh: git rev-parse HEAD
+      DISTRO:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f1
     cmds:
       - task: check-recipe
         vars:
@@ -109,6 +134,7 @@ tasks:
           -var-file=hosts/{{.HOST}}.pkrvars.hcl
           -var-file=hosts/{{.HOST}}.local.pkrvars.hcl
           -var-file=images/{{.RECIPE}}.pkrvars.hcl
+          -var-file=images/{{.DISTRO}}/distro.pkrvars.hcl
           -var build_id={{.BUILD_ID | shellQuote}}
           -var source_revision={{.SOURCE_REVISION | shellQuote}}
           -var {{printf "manifest_path=%s/packer/manifests/%s/packer.json" .ROOT_DIR .BUILD_ID | shellQuote}}
@@ -140,7 +166,7 @@ tasks:
     requires:
       vars: [HOST]
     preconditions:
-      - sh: test -n {{.PKR_RECIPES | shellQuote}}
+      - sh: test -n {{.PKR_LXC_RECIPES | shellQuote}}
         msg: No Packer LXC recipes were found.
     cmds:
       - task: check-host
@@ -149,7 +175,7 @@ tasks:
       - task: init
       - task: :ansible:deps
       - task: :ansible:galaxy
-      - for: { var: PKR_RECIPES, as: RECIPE }
+      - for: { var: PKR_LXC_RECIPES, as: RECIPE }
         task: build-recipe
         vars:
           RECIPE: '{{.RECIPE}}'

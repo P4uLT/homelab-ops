@@ -1,10 +1,15 @@
-# Facts of the PVE node jarvis. Everything here is public: the address and
-# the login live in jarvis.local.pkrvars.hcl, which Git ignores.
+# Facts of the PVE node jarvis. Everything here is public: the addresses,
+# the logins, and the API token live in jarvis.local.pkrvars.hcl, which Git
+# ignores.
 #
-# jarvis reads the parent and writes artifacts on the shared NAS.
+# One pair of node files serves every builder on this node. The LXC
+# archives live on the NAS; the clone and iso build guests and their
+# Cloud-Init drives land on local-lvm, and the netinst ISO downloads
+# into local.
 
-artifact_storage = "NAS"
-artifact_dir     = "/mnt/pve/NAS/template/cache"
-
-ct_storage = "local-lvm"
-ct_bridge  = "vmbr0"
+pve_node        = "jarvis"
+guest_storage   = "local-lvm"
+guest_bridge    = "vmbr0"
+archive_storage = "NAS"
+archive_dir     = "/mnt/pve/NAS/template/cache"
+iso_storage     = "local"
