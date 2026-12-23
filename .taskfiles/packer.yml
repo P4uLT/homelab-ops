@@ -2,17 +2,24 @@
 # yaml-language-server: $schema=https://taskfile.dev/schema.json
 version: "3"
 
-# Golden LXC and clone images on a PVE node. Formatting and validation stay
-# offline. Build tasks contact the selected PVE node and need owner approval.
+# Golden LXC, clone, and qemu images, plus the local qemu disk check.
+# Formatting and validation stay offline. PVE builds contact the selected
+# node and need owner approval. The qemu build and check run locally.
 
 vars:
-  PKR_BACKENDS: [proxmox-lxc, proxmox-clone]
+  # qemu-check holds the disk-check template, not a build backend.
+  PKR_BACKENDS: [proxmox-lxc, proxmox-clone, qemu, qemu-check]
   PKR_LXC_RECIPES:
     sh: find packer/images -mindepth 3 -maxdepth 3 -type f -path '*/lxc/*.pkrvars.hcl' -printf '%P\n' | sed 's/\.pkrvars\.hcl$//' | LC_ALL=C sort
   PKR_CLONE_RECIPES:
     sh: >-
       find packer/images -mindepth 3 -maxdepth 3 -type f
       -path '*/clone/*.pkrvars.hcl' -printf '%P\n'
+      | sed 's/\.pkrvars\.hcl$//' | LC_ALL=C sort
+  PKR_QEMU_RECIPES:
+    sh: >-
+      find packer/images -mindepth 3 -maxdepth 3 -type f
+      -path '*/qemu/*.pkrvars.hcl' -printf '%P\n'
       | sed 's/\.pkrvars\.hcl$//' | LC_ALL=C sort
   PKR_NODE_FILES:
     sh: >-
@@ -47,15 +54,22 @@ tasks:
       KIND:
         sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f2
       PATTERN: '{{printf "^[a-z0-9][a-z0-9-]*/%s/[a-z0-9][a-z0-9-]*$" .KIND}}'
+      # The qemu template directory drops the proxmox- prefix.
+      TEMPLATE_DIR: >-
+        {{- if eq .KIND "qemu" -}}
+        templates/qemu
+        {{- else -}}
+        templates/proxmox-{{.KIND}}
+        {{- end -}}
     preconditions:
-      - sh: '{{regexMatch "^(lxc|clone)$" .KIND}}'
-        msg: RECIPE kind must be lxc or clone.
+      - sh: '{{regexMatch "^(lxc|clone|qemu)$" .KIND}}'
+        msg: RECIPE kind must be lxc, clone, or qemu.
       - sh: '{{if regexMatch .PATTERN .RECIPE}}true{{else}}false{{end}}'
         msg: RECIPE must use the <os>/<kind>/<product> format with safe names.
       - sh: test -f {{printf "images/%s.pkrvars.hcl" .RECIPE | shellQuote}}
         msg: Recipe images/{{.RECIPE}}.pkrvars.hcl doesn't exist.
-      - sh: test -d templates/proxmox-{{.KIND}}
-        msg: Backend templates/proxmox-{{.KIND}} doesn't exist.
+      - sh: test -d {{.TEMPLATE_DIR}}
+        msg: Backend {{.TEMPLATE_DIR}} doesn't exist.
 
   check-host:
     internal: true
@@ -79,13 +93,21 @@ tasks:
         msg: No Packer LXC recipes were found.
       - sh: test -n {{.PKR_CLONE_RECIPES | shellQuote}}
         msg: No Packer clone recipes were found.
+      - sh: test -n {{.PKR_QEMU_RECIPES | shellQuote}}
+        msg: No Packer qemu recipes were found.
     cmds:
       - task: init
-      # One public node file, one run of every recipe against it.
+      # One public node file, one run of every PVE recipe against it. The
+      # qemu build is local and takes no node file.
       - for: { var: PKR_NODE_FILES, as: HOST }
         task: validate-node
         vars:
           HOST: '{{.HOST}}'
+      - for: { var: PKR_QEMU_RECIPES, as: RECIPE }
+        task: validate-qemu-recipe
+        vars:
+          RECIPE: '{{.RECIPE}}'
+      - task: validate-check-template
 
   validate-node:
     internal: true
@@ -155,11 +177,60 @@ tasks:
           -var-file=hosts/{{.HOST}}.pkrvars.hcl
           templates/proxmox-clone
 
+  validate-qemu-recipe:
+    internal: true
+    dir: packer
+    requires:
+      vars: [RECIPE]
+    vars:
+      DISTRO:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f1
+      MANIFEST_DIR: '{{printf "%s/packer/manifests/validate" .ROOT_DIR}}'
+    cmds:
+      - task: check-recipe
+        vars:
+          RECIPE: '{{.RECIPE}}'
+      # The qemu build is local: no PVE node, no host file, no API token.
+      - cmd: >-
+          packer validate
+          -var 'build_id=20261012T220000Z-11111111-1111-4111-8111-111111111111'
+          -var 'source_revision=556d114223c949e0bbd55f48c6e106d1bcd7c3b4'
+          -var {{printf "manifest_path=%s/%s/packer.json" .MANIFEST_DIR
+          (replace "/" "-" .RECIPE) | shellQuote}}
+          -var-file=images/{{.DISTRO}}/distro.pkrvars.hcl
+          -var-file=images/{{.RECIPE}}.pkrvars.hcl
+          templates/qemu
+
+  # The disk-check template has no recipe. The template reads the public key
+  # from the work directory with file(), and the communicator parses
+  # ssh_private_key_file at validate time, so the run creates a throwaway key
+  # there and removes the directory with the run.
+  validate-check-template:
+    internal: true
+    dir: packer
+    vars:
+      CHECK_UUID: '{{uuid}}'
+      WORK_DIR: '{{printf "%s/packer/builds/check/%s" .ROOT_DIR .CHECK_UUID}}'
+    cmds:
+      - cmd: mkdir -p {{.WORK_DIR}}
+      - defer: rm -rf {{.WORK_DIR}}
+      - cmd: >-
+          ssh-keygen -q -t ed25519 -N "" -f {{.WORK_DIR}}/check_key
+          -C validate@throwaway
+      - cmd: >-
+          packer validate
+          -var image_path=/validate/none.qcow2
+          -var work_directory={{.WORK_DIR | shellQuote}}
+          -var check_user=validate
+          -var build_account=validate-build
+          -var guest_playbook=image_check.yml
+          templates/qemu-check
+
   build-recipe:
     internal: true
     dir: packer
     requires:
-      vars: [RECIPE, HOST]
+      vars: [RECIPE]
     vars:
       BUILD_TIMESTAMP:
         sh: date -u +%Y%m%dT%H%M%SZ
@@ -170,13 +241,38 @@ tasks:
         sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f2
       DISTRO:
         sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f1
-      # The clone source block is proxmox-clone, the LXC one proxmox-lxc.
+      # The clone source block is proxmox-clone, the local one qemu, and the
+      # LXC one proxmox-lxc.
       ONLY_TARGET: >-
         {{- if eq .KIND "clone" -}}
         proxmox-clone.image
+        {{- else if eq .KIND "qemu" -}}
+        qemu.image
         {{- else -}}
         proxmox-lxc.image
         {{- end -}}
+      # The qemu template directory drops the proxmox- prefix.
+      TEMPLATE_DIR: >-
+        {{- if eq .KIND "qemu" -}}
+        templates/qemu
+        {{- else -}}
+        templates/proxmox-{{.KIND}}
+        {{- end -}}
+      # PVE builds carry the node files. The qemu build is local and has no
+      # node.
+      HOST_VAR_FILE: >-
+        {{- if eq .KIND "qemu" -}}
+        {{- else -}}
+        {{ printf "-var-file=hosts/%s.pkrvars.hcl" .HOST }}
+        {{ printf "-var-file=hosts/%s.local.pkrvars.hcl" .HOST }}
+        {{- end -}}
+      # Every recipe splits its facts across the shared distro file and the
+      # product file.
+      DISTRO_VAR_FILE: >-
+        {{ printf " -var-file=images/%s/distro.pkrvars.hcl" .DISTRO }}
+    preconditions:
+      - sh: '{{if or (eq .KIND "qemu") .HOST}}true{{else}}false{{end}}'
+        msg: A PVE build (lxc, clone) needs HOST. The qemu build is local.
     cmds:
       - task: check-recipe
         vars:
@@ -185,30 +281,42 @@ tasks:
       - cmd: >-
           packer build
           -only={{.ONLY_TARGET}}
-          -var-file=hosts/{{.HOST}}.pkrvars.hcl
-          -var-file=hosts/{{.HOST}}.local.pkrvars.hcl
-          -var-file=images/{{.RECIPE}}.pkrvars.hcl
-          -var-file=images/{{.DISTRO}}/distro.pkrvars.hcl
+          {{.HOST_VAR_FILE}}
+          -var-file=images/{{.RECIPE}}.pkrvars.hcl{{.DISTRO_VAR_FILE}}
           -var build_id={{.BUILD_ID | shellQuote}}
           -var source_revision={{.SOURCE_REVISION | shellQuote}}
           -var {{printf "manifest_path=%s/packer/manifests/%s/packer.json" .ROOT_DIR .BUILD_ID | shellQuote}}
           {{.CLI_ARGS}}
-          templates/proxmox-{{.KIND}}
+          {{.TEMPLATE_DIR}}
 
   build:
-    desc: Build one image recipe on one PVE node. Owner approval required.
+    desc: Build one image recipe. Owner approval required.
     requires:
-      vars: [RECIPE, HOST]
+      vars: [RECIPE]
+    vars:
+      KIND:
+        sh: echo {{ .RECIPE | shellQuote }} | cut -d/ -f2
+    preconditions:
+      - sh: '{{if or (eq .KIND "qemu") .HOST}}true{{else}}false{{end}}'
+        msg: A PVE build (lxc, clone) needs HOST. The qemu build is local.
     cmds:
       - task: check-recipe
         vars:
           RECIPE: '{{.RECIPE}}'
+      # PVE builds need the node files. The qemu build is local, no node.
       - task: check-host
+        if: '{{ne .KIND "qemu"}}'
         vars:
           HOST: '{{.HOST}}'
+      # Build flags go to packer build only. Clear the inherited CLI_ARGS
+      # so the setup tasks don't receive them.
       - task: init
+        vars:
+          CLI_ARGS: ''
       - task: :ansible:deps
       - task: :ansible:galaxy
+        vars:
+          CLI_ARGS: ''
       - task: build-recipe
         vars:
           RECIPE: '{{.RECIPE}}'
@@ -228,9 +336,15 @@ tasks:
       - task: check-host
         vars:
           HOST: '{{.HOST}}'
+      # Build flags go to packer build only. Clear the inherited CLI_ARGS
+      # so the setup tasks don't receive them.
       - task: init
+        vars:
+          CLI_ARGS: ''
       - task: :ansible:deps
       - task: :ansible:galaxy
+        vars:
+          CLI_ARGS: ''
       # The order keeps the chain: the LXC base before the Docker build,
       # the clone build after them.
       - for: { var: PKR_LXC_RECIPES, as: RECIPE }
@@ -245,3 +359,151 @@ tasks:
           RECIPE: '{{.RECIPE}}'
           HOST: '{{.HOST}}'
           CLI_ARGS: '{{.CLI_ARGS}}'
+
+  # The disk-check family (check-image, compare-images) shares one setup:
+  # the packer plugins, the ansible deps, the work directory, and the
+  # throwaway key. The caller declares the defer, because a called task's
+  # defer fires when that task ends, before the build runs.
+  check-prep:
+    internal: true
+    dir: packer
+    requires:
+      vars: [WORK_DIR, KEY_COMMENT]
+    cmds:
+      - task: init
+      - task: :ansible:deps
+      - task: :ansible:galaxy
+        vars:
+          CLI_ARGS: ''
+      - cmd: mkdir -p {{.WORK_DIR}}
+      - cmd: >-
+          ssh-keygen -q -t ed25519 -N "" -f {{.WORK_DIR}}/check_key
+          -C {{.KEY_COMMENT}}
+
+  # Local proof that a finished disk is safe to clone: two throwaway clones,
+  # one in BIOS and one in UEFI, no PVE node, no HOST, no secret. The IMAGE
+  # file is only read. The work directory holds the throwaway key, the image
+  # hash, and the two clone copies the builder grows. The defer entry removes
+  # it on success and on failure, once the directory exists.
+  check-image:
+    desc: Check a finished qemu disk as two clones. Local only.
+    requires:
+      vars: [IMAGE]
+    dir: packer
+    vars:
+      CHECK_UUID: '{{uuid}}'
+      WORK_DIR: '{{printf "%s/packer/builds/check/%s" .ROOT_DIR .CHECK_UUID}}'
+    preconditions:
+      - sh: 'case {{ .IMAGE | shellQuote }} in /*) true ;; *) false ;; esac'
+        msg: IMAGE must be an absolute path.
+      - sh: test -f {{ .IMAGE | shellQuote }}
+        msg: IMAGE {{ .IMAGE }} isn't a regular file.
+    cmds:
+      - defer: rm -rf {{.WORK_DIR}}
+      - task: check-prep
+        vars:
+          WORK_DIR: '{{.WORK_DIR}}'
+          KEY_COMMENT: 'image-check@throwaway'
+      - cmd: sha256sum {{.IMAGE | shellQuote}} > {{.WORK_DIR}}/image.sha256
+      - cmd: >-
+          packer build
+          -var image_path={{.IMAGE | shellQuote}}
+          -var work_directory={{.WORK_DIR | shellQuote}}
+          -var check_user=image-check
+          -var build_account=image-build
+          -var guest_playbook=image_check.yml
+          templates/qemu-check
+      - task: check-image-compare
+        vars:
+          WORK_DIR: '{{.WORK_DIR}}'
+      - cmd: sha256sum --check {{.WORK_DIR}}/image.sha256
+
+  # The comparison play reads the two fact files after Packer. It runs from
+  # ansible/, the way every play runs: uv, the project config, no inventory
+  # secret. -i localhost, and the limit pick the comparison play only.
+  check-image-compare:
+    internal: true
+    dir: ansible
+    cmds:
+      - cmd: >-
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e work_directory={{.WORK_DIR | shellQuote}}
+          playbooks/oper/image_check.yml
+
+  # Compare two finished disks. The owner accepts no drift between VM
+  # images beyond the approved exceptions in the playbook. A new exception
+  # needs owner approval. Refuse before any boot if a disk is missing,
+  # relative, or not a regular file, and if A and B are the same file. The
+  # work directory is the one check-image uses, so both land in
+  # packer/builds/check/.
+  compare-images:
+    desc: Compare two finished qemu disks. Exits 0 only when they match.
+    requires:
+      vars: [A, B]
+    dir: packer
+    vars:
+      CHECK_UUID: '{{uuid}}'
+      WORK_DIR: '{{printf "%s/packer/builds/check/%s" .ROOT_DIR .CHECK_UUID}}'
+    preconditions:
+      - sh: 'case {{ .A | shellQuote }} in /*) true ;; *) false ;; esac'
+        msg: A must be an absolute path.
+      - sh: 'case {{ .B | shellQuote }} in /*) true ;; *) false ;; esac'
+        msg: B must be an absolute path.
+      - sh: test -f {{ .A | shellQuote }}
+        msg: A {{ .A }} isn't a regular file.
+      - sh: test -f {{ .B | shellQuote }}
+        msg: B {{ .B }} isn't a regular file.
+      - sh: test ! {{ .A | shellQuote }} -ef {{ .B | shellQuote }}
+        msg: A and B are the same file.
+    cmds:
+      - defer: rm -rf {{.WORK_DIR | shellQuote}}
+      - cmd: mkdir -p {{.WORK_DIR | shellQuote}}
+      - cmd: >-
+          sha256sum {{.A | shellQuote}} {{.B | shellQuote}} >
+          {{.WORK_DIR | shellQuote}}/images.sha256
+      - task: compare-one-side
+        vars:
+          IMAGE: '{{.A}}'
+          WORK_DIR: '{{.WORK_DIR}}/side-a'
+      - task: compare-one-side
+        vars:
+          IMAGE: '{{.B}}'
+          WORK_DIR: '{{.WORK_DIR}}/side-b'
+      - cmd: sha256sum --check {{.WORK_DIR | shellQuote}}/images.sha256
+      - task: compare-images-compare
+        vars:
+          WORK_DIR: '{{.WORK_DIR}}'
+
+  # Use clone-a for both sides so the machine shape and seed match.
+  # Separate work directories keep the builds and keys apart.
+  compare-one-side:
+    internal: true
+    dir: packer
+    requires:
+      vars: [IMAGE, WORK_DIR]
+    cmds:
+      - task: check-prep
+        vars:
+          WORK_DIR: '{{.WORK_DIR}}'
+          KEY_COMMENT: 'image-compare@throwaway'
+      - cmd: >-
+          packer build
+          -only=qemu.clone-a
+          -var image_path={{.IMAGE | shellQuote}}
+          -var work_directory={{.WORK_DIR | shellQuote}}
+          -var check_user=image-compare
+          -var build_account=image-build
+          -var guest_playbook=image_compare.yml
+          templates/qemu-check
+
+  # The comparison play reads the two side files after Packer. It runs from
+  # ansible/, the way every play runs: uv, the project config, no inventory
+  # secret. -i localhost, and the limit pick the comparison play only.
+  compare-images-compare:
+    internal: true
+    dir: ansible
+    cmds:
+      - cmd: >-
+          uv run ansible-playbook -i localhost, --limit localhost
+          -e work_directory={{.WORK_DIR | shellQuote}}
+          playbooks/oper/image_compare.yml

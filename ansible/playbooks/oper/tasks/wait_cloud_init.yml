@@ -1,0 +1,26 @@
+---
+# Both image playbooks need this wait before they read the guest. The seed
+# key works before its sudoers file lands, so this task must not become. The
+# exit code is the proof that cloud-init finished. On failure, the long
+# status is the reason.
+- name: Wait for cloud-init to finish
+  become: false
+  block:
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+      async: 300
+      poll: 15
+
+  rescue:
+    # The long status can exit non-zero while still carrying the reason, so
+    # its exit code must not stop the rescue.
+    - name: Show the long cloud-init status as the reason
+      ansible.builtin.command: cloud-init status --long
+      changed_when: false
+      failed_when: false
+      register: cloud_init_long
+
+    - name: Fail the run with the long cloud-init status
+      ansible.builtin.fail:
+        msg: "cloud-init status --wait didn't finish cleanly: {{ cloud_init_long.stdout | default('') }}"

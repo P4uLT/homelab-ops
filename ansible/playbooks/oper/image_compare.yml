@@ -1,0 +1,534 @@
+# code: language=ansible
+---
+# Image comparison: the guest half and the comparison half of task
+# packer:compare-images. Packer calls the guest play once per side through
+# its SSH proxy. Task runs the comparison play after Packer, with -i
+# localhost,, so no inventory secret loads. --limit picks one play per run.
+- name: Read the sections of one image side
+  hosts: grp_image_checks
+  become: true
+  gather_facts: false
+
+  vars:
+    # Two boots of the same disk show which files belong to the clone, not
+    # to the image: the machine ID, the SSH host keys, and the cloud-init
+    # sudoers file, which records the boot date. Other sections compare the
+    # next files by meaning: mounts reads the fstab without its IDs, accounts
+    # reads the account names, homes, shells, group members, and password
+    # state, and build_record reads the build record. systemd writes the
+    # build date in .updated. The owner approved a short exception list:
+    # raw account files (numeric IDs), certificate order (sorted active
+    # lines are compared), ld.so.cache (an index of compared packages), and
+    # inert installer leftovers. The approved paths carry a short reason
+    # beside them below.
+    etc_ignore_paths:
+      - /etc/machine-id
+      - /etc/ssh/ssh_host_rsa_key
+      - /etc/ssh/ssh_host_rsa_key.pub
+      - /etc/ssh/ssh_host_ecdsa_key
+      - /etc/ssh/ssh_host_ecdsa_key.pub
+      - /etc/ssh/ssh_host_ed25519_key
+      - /etc/ssh/ssh_host_ed25519_key.pub
+      - /etc/sudoers.d/90-cloud-init-users
+      - /etc/fstab
+      - /etc/shadow
+      - /etc/shadow-
+      # Raw account files carry package-assigned IDs; accounts reads meaning.
+      - /etc/passwd
+      - /etc/passwd-
+      - /etc/group
+      - /etc/group-
+      - /etc/gshadow
+      - /etc/gshadow-
+      # Certificate selection order is locale-dependent; sorted rows compare.
+      - /etc/ca-certificates.conf
+      # Generated bundle of the selected trust roots.
+      - /etc/ssl/certs/ca-certificates.crt
+      # Generated index of the installed libraries.
+      - /etc/ld.so.cache
+      # Comment-only locale file.
+      - /etc/locale.gen
+      - /etc/image-build-info
+      - /etc/.updated
+
+    # One image can lack these files, so their modes don't compare either.
+    # Installer leftovers: UTC clock, resolver backup, loopback network, the
+    # /vmlinuz links, and a runit link for an absent init system.
+    etc_leftover_paths:
+      - /etc/adjtime
+      - /etc/.resolv.conf.systemd-resolved.bak
+      - /etc/network/interfaces
+      - /etc/kernel-img.conf
+      - /etc/runit/runsvdir/default/ssh
+
+  tasks:
+    - name: Wait for cloud-init to finish
+      ansible.builtin.import_tasks: tasks/wait_cloud_init.yml
+
+    # The package name carries the kernel version. A version string adds
+    # per-build noise the owner didn't ask to see.
+    - name: List the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Set the packages section
+      ansible.builtin.set_fact:
+        packages_entries: "{{ ansible_facts.packages.keys() | list | sort }}"
+
+    # service_facts also returns runtime states and compat duplicates that
+    # carry no enabled state. Keep the units whose state the image ships, so
+    # the list compares enabled states, not boot timing.
+    - name: List the service units
+      ansible.builtin.service_facts:
+
+    - name: Keep the units that ship an enabled state
+      ansible.builtin.set_fact:
+        installed_units: >-
+          {{ ansible_facts.services.values()
+             | selectattr('status', 'defined')
+             | selectattr('status', 'in', ['enabled', 'enabled-runtime', 'disabled',
+                                           'static', 'masked', 'indirect', 'alias',
+                                           'generated'])
+             | list }}
+
+    - name: Set the units section
+      ansible.builtin.set_fact:
+        units_entries: >-
+          {{ installed_units | map(attribute='name')
+             | zip(installed_units | map(attribute='status'))
+             | map('join', ' ') | list | sort }}
+
+    # No module reads the effective sshd configuration, so the command
+    # stays.
+    - name: Read the effective sshd configuration
+      ansible.builtin.command: sshd -T
+      changed_when: false
+      register: sshd_dump
+
+    - name: Set the sshd section
+      ansible.builtin.set_fact:
+        sshd_entries: "{{ sshd_dump.stdout_lines | sort }}"
+
+    # apt-config dump prints every setting. The periodic and unattended
+    # values are the ones that drift, so the command stays.
+    - name: Dump the apt configuration
+      ansible.builtin.command: apt-config dump
+      changed_when: false
+      register: apt_config_dump
+
+    - name: Set the apt_config section
+      ansible.builtin.set_fact:
+        apt_config_entries: >-
+          {{ apt_config_dump.stdout_lines
+             | select('match', '(APT::Periodic|Unattended-Upgrade)')
+             | reject('search', ' "";$')
+             | list | sort }}
+
+    # A locale file may be absent, but an existing file must be readable.
+    - name: Find which locale files exist
+      ansible.builtin.stat:
+        path: "{{ item }}"
+        follow: true
+        get_checksum: false
+        get_mime: false
+      loop:
+        - /etc/default/locale
+        - /etc/locale.conf
+        - /etc/locale.gen
+      register: locale_paths
+
+    - name: Read the locale files
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop: "{{ locale_paths.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+      register: locale_contents
+
+    - name: Set the locale section
+      ansible.builtin.set_fact:
+        locale_entries: >-
+          {{ (locale_entries | default([]))
+             + (item.content | b64decode | regex_findall('[^\n]+')
+                | map('trim')
+                | reject('match', '^#')
+                | map('regex_replace', '^', item.item ~ ' ')
+                | list) }}
+      loop: "{{ locale_contents.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    # The package ordered the certificate rows by build locale. Compare the
+    # selected rows in sorted order and leave the generated bundle out.
+    - name: Read the certificate selection
+      ansible.builtin.slurp:
+        src: /etc/ca-certificates.conf
+      register: certificates_file
+
+    - name: Set the certificates section
+      ansible.builtin.set_fact:
+        certificates_entries: >-
+          {{ (certificates_file.content | b64decode).splitlines()
+             | map('trim') | reject('match', '^#|$') | sort }}
+
+    # The kernel path and the root device differ between the two disks, so
+    # the tokens drop the boot image and the root value. The cmdline fact
+    # is a dictionary, so the raw file is the source.
+    - name: Read the kernel command line
+      ansible.builtin.slurp:
+        src: /proc/cmdline
+      register: cmdline_file
+
+    - name: Set the cmdline section
+      ansible.builtin.set_fact:
+        cmdline_entries: >-
+          {{ (cmdline_file.content | b64decode).split()
+             | reject('match', '(BOOT_IMAGE|root)=') | list | sort }}
+
+    # No module lists the partition table type, so lsblk stays. The named
+    # columns carry the table type, the partition type, the filesystem, the
+    # mount point, and the start sector. A clone grows the last partition,
+    # so partitions compare in physical order. The partition name and number
+    # drop out: only the physical order and the type matter.
+    - name: Read the block device tree
+      ansible.builtin.command: >-
+        lsblk --json --output NAME,TYPE,PTTYPE,START,PARTTYPENAME,FSTYPE,MOUNTPOINT
+      changed_when: false
+      register: lsblk_dump
+
+    - name: Find the disk that carries the partitions
+      ansible.builtin.set_fact:
+        root_disk: >-
+          {{ (lsblk_dump.stdout | from_json).blockdevices
+             | selectattr('children', 'defined') | first }}
+
+    - name: Order the partitions by their start sector
+      ansible.builtin.set_fact:
+        ordered_partitions: "{{ root_disk.children | sort(attribute='start') }}"
+
+    - name: Set the disk section
+      ansible.builtin.set_fact:
+        disk_entries: >-
+          {{ ['table ' ~ root_disk.pttype]
+             + (ordered_partitions | map(attribute='parttypename')
+                | zip(ordered_partitions | map(attribute='fstype'),
+                      ordered_partitions | map(attribute='mountpoint'))
+                | map('join', ' | ') | list) }}
+
+    # The fstab entries reduce to the source kind, the mount point, the type
+    # and the options. UUIDs and PARTUUIDs differ between the two disks, so
+    # the expression keeps the kind, never the ID.
+    - name: Read the fstab
+      ansible.builtin.slurp:
+        src: /etc/fstab
+      register: fstab_file
+
+    - name: Set the mounts section
+      ansible.builtin.set_fact:
+        mounts_entries: >-
+          {{ (fstab_file.content | b64decode).splitlines()
+             | map('trim') | reject('match', '#|$')
+             | map('regex_replace', '^(UUID|PARTUUID|LABEL)=\S+', '\1')
+             | map('regex_replace', '\s+', ' ') | list | sort }}
+
+    # The shadow read carries password hashes, so its result and the list
+    # that reads it never reach a file or a log. Only the account state
+    # leaves this play. Numeric IDs differ between images, so the section
+    # compares names, homes, shells, group membership, and password state, and
+    # only the class of the ID: root, system, or the exact number from
+    # 1000 up.
+    - name: List every account
+      ansible.builtin.getent:
+        database: passwd
+
+    - name: List every group
+      ansible.builtin.getent:
+        database: group
+
+    - name: Read the shadow file
+      ansible.builtin.getent:
+        database: shadow
+      no_log: true
+
+    - name: Start the accounts section
+      ansible.builtin.set_fact:
+        accounts_entries: []
+
+    - name: Add each account to the accounts section
+      ansible.builtin.set_fact:
+        accounts_entries: >-
+          {{ accounts_entries + [
+               'user ' ~ item.key
+               ~ ' id=' ~ ('root' if item.value[1] | int == 0
+                  else 'system' if item.value[1] | int < 1000 else item.value[1])
+               ~ ' home=' ~ item.value[4]
+               ~ ' shell=' ~ item.value[5]
+               ~ ' primary_group=' ~ (ansible_facts.getent_group | dict2items
+                  | selectattr('value.1', 'equalto', item.value[2])
+                  | map(attribute='key') | list | first | default('none'))
+               ~ ' groups=' ~ (ansible_facts.getent_group | dict2items
+                  | selectattr('value.2', 'defined')
+                  | selectattr('value.2', 'search', '(^|,)' ~ item.key ~ '(,|$)')
+                  | map(attribute='key') | sort | join(','))
+               ~ ' password=' ~ ('empty' if ansible_facts.getent_shadow[item.key][0] == ''
+                  else 'locked' if ansible_facts.getent_shadow[item.key][0][0] in '!*' else 'set')
+             ] }}
+      loop: "{{ ansible_facts.getent_passwd | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      no_log: true
+
+    - name: Add each group to the accounts section
+      ansible.builtin.set_fact:
+        accounts_entries: >-
+          {{ accounts_entries + [
+               'group ' ~ item.key
+               ~ ' id=' ~ ('root' if item.value[1] | int == 0
+                  else 'system' if item.value[1] | int < 1000 else item.value[1])
+               ~ ' members=' ~ (item.value[2] | default('') | split(',')
+                  | map('trim') | reject('equalto', '') | sort | join(','))
+             ] }}
+      loop: "{{ ansible_facts.getent_group | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    - name: Sort the accounts section
+      ansible.builtin.set_fact:
+        accounts_entries: "{{ accounts_entries | sort }}"
+
+    # The owner approved the exception: the version, build ID, parent, and
+    # build date values never compare between two sides. The five keys do:
+    # the shared assert fails on a missing or extra key, so the field lines
+    # list them all.
+    - name: Read the build record
+      ansible.builtin.slurp:
+        src: /etc/image-build-info
+      register: build_record_file
+
+    - name: Set the build record
+      ansible.builtin.set_fact:
+        image_build_record: "{{ build_record_file.content | b64decode | from_json }}"
+
+    - name: Assert the build record
+      ansible.builtin.import_tasks: tasks/assert_image_build_record.yml
+
+    - name: Set the build_record section
+      ansible.builtin.set_fact:
+        build_record_entries: >-
+          {{ (build_record.keys() | map('regex_replace', '^', 'field ') | list
+              + ['values ' ~ (build_record | dict2items
+                | rejectattr('key', 'in', ['built', 'version', 'build_id', 'parent'])
+                | items2dict | to_json(sort_keys=true))]) | sort }}
+      vars:
+        build_record: "{{ build_record_file.content | b64decode | from_json }}"
+
+    # The etc walk is the safety net: it finds what nobody thought to list.
+    # find returns every checksum in one call, and one find -printf lists
+    # the links. hidden: true keeps the dotfiles in scope.
+    - name: Find the regular files under /etc
+      ansible.builtin.find:
+        paths: /etc
+        recurse: true
+        hidden: true
+        file_type: file
+        get_checksum: true
+        checksum_algorithm: sha256
+      register: etc_files
+      failed_when: >-
+        (etc_files.failed | default(false)) or (etc_files.skipped_paths | default({}) | length > 0)
+
+    # No module lists the link targets in one call, so the command stays.
+    - name: Find the links under /etc
+      ansible.builtin.command: find /etc -type l -printf '%p -> %l\n'
+      changed_when: false
+      register: etc_links
+
+    # A file that differs on every boot is identity, not drift. Drop the
+    # ignored paths before the checksums join the section.
+    - name: Drop the ignored paths from the etc files
+      ansible.builtin.set_fact:
+        etc_kept_files: >-
+          {{ etc_files.files | rejectattr('path', 'in', (etc_ignore_paths + etc_leftover_paths)) | list }}
+
+    - name: Drop the ignored paths from the etc links
+      ansible.builtin.set_fact:
+        etc_kept_links: >-
+          {{ etc_links.stdout_lines
+             | reject('match', '(' ~ ((etc_ignore_paths + etc_leftover_paths)
+                | map('regex_escape') | join('|')) ~ ') -> ')
+             | list }}
+
+    # The same bytes with another type, mode, or owner aren't the same
+    # policy. The files whose content isn't compared keep this check, shadow
+    # included.
+    - name: List the types, modes, and owners under /etc
+      ansible.builtin.command: find /etc -printf '%p type=%y mode=%m owner=%u:%g\n'
+      changed_when: false
+      register: etc_modes
+
+    - name: Drop the installer leftovers from the etc modes
+      ansible.builtin.set_fact:
+        etc_kept_modes: >-
+          {{ etc_modes.stdout_lines
+             | reject('match', '(' ~ (etc_leftover_paths | map('regex_escape') | join('|')) ~ ') type=')
+             | list }}
+
+    - name: Set the etc section
+      ansible.builtin.set_fact:
+        etc_entries: >-
+          {{ (etc_kept_files | map(attribute='path')
+              | zip(etc_kept_files | map(attribute='checksum'))
+              | map('join', ' ') | list + etc_kept_links + etc_kept_modes) | sort }}
+
+    # indextargets prints nothing until the lists are refreshed. The clone
+    # is thrown away, so the refresh is safe here, after the etc read and
+    # before the index targets are read.
+    - name: Refresh the package lists
+      ansible.builtin.apt:
+        update_cache: true
+      changed_when: false
+
+    # The index targets give the origin, the suite and the component. The
+    # format string keeps the output to one line per target.
+    - name: List the apt index targets  # noqa: command-instead-of-module
+      ansible.builtin.command: >-
+        apt-get indextargets --format "$(CREATED_BY) $(SITE) $(RELEASE) $(COMPONENT)"
+      changed_when: false
+      register: apt_targets
+
+    - name: Set the apt index targets list
+      ansible.builtin.set_fact:
+        apt_indextargets_entries: "{{ apt_targets.stdout_lines | unique | sort }}"
+
+    # The source file names carry a format change the index targets don't.
+    - name: Find the apt source files
+      ansible.builtin.find:
+        paths:
+          - /etc/apt
+          - /etc/apt/sources.list.d
+        patterns:
+          - '*.list'
+          - '*.sources'
+        file_type: file
+      register: apt_source_files
+
+    - name: Set the apt source names list
+      ansible.builtin.set_fact:
+        apt_source_names: "{{ apt_source_files.files | map(attribute='path') | sort }}"
+
+    # The two lists fill the section, but the empty check reads each on its
+    # own, so a full file-name list can't mask an empty index target list.
+    - name: Set the apt_sources section
+      ansible.builtin.set_fact:
+        apt_sources_entries: "{{ apt_indextargets_entries + apt_source_names }}"
+
+    # One file per side. The comparison play reads both and shows every
+    # difference. The write lands on the controller, not on the clone.
+    - name: Build the sections map
+      ansible.builtin.set_fact:
+        sections:
+          packages: "{{ packages_entries }}"
+          units: "{{ units_entries }}"
+          sshd: "{{ sshd_entries }}"
+          apt_sources: "{{ apt_sources_entries }}"
+          apt_config: "{{ apt_config_entries }}"
+          certificates: "{{ certificates_entries }}"
+          cmdline: "{{ cmdline_entries }}"
+          disk: "{{ disk_entries }}"
+          mounts: "{{ mounts_entries }}"
+          accounts: "{{ accounts_entries }}"
+          etc: "{{ etc_entries }}"
+          build_record: "{{ build_record_entries }}"
+          locale: "{{ locale_entries | default([]) }}"
+
+    # An image without unattended-upgrades has no apt_config entry, so that
+    # section may be empty. Any other empty section means a broken read.
+    - name: Assert every other section has content
+      ansible.builtin.assert:
+        that:
+          - apt_config_dump.stdout_lines | length > 0
+          - apt_indextargets_entries | length > 0
+          - empty_sections | length == 0
+        fail_msg: "Empty on {{ clone_name }}: {{ empty_sections | join(', ') }}"
+      vars:
+        empty_sections: >-
+          {{ sections | dict2items | rejectattr('key', 'eq', 'apt_config')
+             | selectattr('value', 'eq', []) | map(attribute='key') | list }}
+
+    - name: Write this side's sections for the comparison play
+      ansible.builtin.copy:
+        content: "{{ sections | to_nice_json }}"
+        dest: "{{ work_directory }}/{{ clone_name }}.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+- name: Compare the two image sides
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    side_a_file: "{{ work_directory }}/side-a/clone-a.json"
+    side_b_file: "{{ work_directory }}/side-b/clone-a.json"
+    sections:
+      - accounts
+      - apt_config
+      - apt_sources
+      - build_record
+      - certificates
+      - cmdline
+      - disk
+      - etc
+      - locale
+      - mounts
+      - packages
+      - sshd
+      - units
+
+  tasks:
+    - name: Read the two side files
+      ansible.builtin.slurp:
+        src: "{{ item }}"
+      loop:
+        - "{{ side_a_file }}"
+        - "{{ side_b_file }}"
+      register: side_raw
+
+    - name: Parse the two sides
+      ansible.builtin.set_fact:
+        side_a: "{{ side_raw.results[0].content | b64decode | from_json }}"
+        side_b: "{{ side_raw.results[1].content | b64decode | from_json }}"
+
+    # A section missing from a side file is a broken read, so the comparison
+    # fails instead of treating it as an empty match.
+    - name: Build the difference of each section
+      ansible.builtin.set_fact:
+        section_diffs: >-
+          {{ (section_diffs | default([])) + [
+               {
+                 'name': item,
+                 'a_only': side_a[item] | reject('in', side_b[item]) | list,
+                 'b_only': side_b[item] | reject('in', side_a[item]) | list,
+                 'differs': (side_a[item]) != (side_b[item])
+               }
+             ] }}
+      loop: "{{ sections }}"
+      loop_control:
+        label: "{{ item }}"
+
+    - name: Keep the sections that differ
+      ansible.builtin.set_fact:
+        differing_sections: "{{ section_diffs | selectattr('differs') | list }}"
+
+    # Show every differing section before failing, not just the first.
+    - name: Show what only one side has
+      ansible.builtin.debug:
+        msg: >-
+          {{ item.name }} -- only in A: {{ item.a_only }}, only in B: {{ item.b_only }}
+      loop: "{{ differing_sections }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Fail when the two sides differ
+      ansible.builtin.fail:
+        msg: >-
+          The two sides differ in: {{ differing_sections | map(attribute='name') | join(', ') }}
+      when: differing_sections | length > 0
