@@ -37,8 +37,9 @@ OpenTofu roots and modules, grouped by provider and target.
 
 A workload apply writes `ansible/inventory/servers/iac.tf.<node>.yml` with
 Ansible-managed workload names and IDs, without addresses. Git ignores that
-generated fragment: it lists your own guests. See [Ansible populations](../ansible/README.md#populations)
-for group membership. Store connection addresses in encrypted inventory.
+generated fragment: it lists your own guests. See
+[Ansible populations](../ansible/README.md#populations) for the groups and how
+Ansible reaches a container or a VM.
 
 State uses OVH S3, except the OVH bootstrap's local state. Read the
 [state design](BACKEND.md) before a stateful run. Keep state out of git.

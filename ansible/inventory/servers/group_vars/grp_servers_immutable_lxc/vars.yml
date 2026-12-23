@@ -1,0 +1,10 @@
+---
+# A container is entered by its ID, through its node: SSH to the node, then
+# pct exec under sudo. So the address and the account below are the node's,
+# and proxmox_node comes from the generated fragment.
+#
+# An unknown node gives empty values instead of an error, so the preflight
+# can name the problem before any connection.
+ansible_connection: community.proxmox.proxmox_pct_remote
+ansible_host: "{{ hostvars.get(proxmox_node | default(''), {}).ansible_host | default('') }}"
+ansible_user: "{{ hostvars.get(proxmox_node | default(''), {}).ansible_user | default('') }}"

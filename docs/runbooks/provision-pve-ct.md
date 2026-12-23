@@ -89,24 +89,27 @@ the image chain. Builders supply image keys, while servers supply manually
 provisioned hosts. Previously built archives still trust their original keys.
 
 The root generates `ansible/inventory/servers/iac.tf.<node>.yml` with the group,
-hostname, and container ID, without an address. Git ignores this fragment, since
-it lists your own guests. Ansible reads it from the disk.
-For `tf-test`, the leaf is `grp_servers_immutable_tf_test` under
-`grp_servers_immutable`: repeat the parent name and replace hyphens with underscores.
+hostname, container ID, and node, without an address. Git ignores this fragment,
+since it lists your own guests. Ansible reads it from the disk.
+For `tf-test`, the leaf is `grp_servers_immutable_lxc_tf_test` under
+`grp_servers_immutable_lxc`: repeat the parent name and replace hyphens with
+underscores.
 
-`ansible/playbooks/servers/system/workload_preflight.yml` requires a nonblank
-address before connecting and a regular image marker before system configuration.
-Add the container to inventory:
+The container needs no address of its own.
+`community.proxmox.proxmox_pct_remote` opens SSH to the node and runs
+`pct exec` there with root rights. The account on the node needs `sudo`
+without a password. The connection is set once, in
+`ansible/inventory/servers/group_vars/grp_servers_immutable_lxc/vars.yml`,
+with the address and the account of the node. The plugin can't reach a VM.
 
-1. Apply the root. It writes the fragment, and the plan shows the file before
-   the apply.
-2. Create the group's secrets with `task sops:edit`, at
-   `ansible/inventory/servers/group_vars/grp_servers_immutable_<host>/secrets.sops.yaml`.
-   Set `ansible_host` to the `ct_ipv4` from the output above. That leaf holds
-   the address alone. `ansible_user` comes from
-   `ansible/inventory/servers/group_vars/all/vars.yml`.
-   A rename means editing that file and the account in both inventories'
-   secrets.
+`ansible/playbooks/servers/system/workload_preflight.yml` requires the node
+and the container ID before connecting and a regular image marker before
+system configuration. Apply the root: it writes the fragment, and the plan
+shows the file before the apply. No secrets file carries a container address.
+
+The fleet account name comes from
+`ansible/inventory/servers/group_vars/all/vars.yml`. A rename means editing that
+file and the account in both inventories' secrets.
 
 **Node console access.** Images don't include a shared password.
 PVE shell mode doesn't require one. From the node:
@@ -122,8 +125,10 @@ A real login prompt requires a per-clone password, set with `pct set <ct_id> --p
 
 Whether the container's Console tab honours the shell mode is untested here.
 
-**Set the address.** DHCP leases can change on reboot.
-For a stable `ansible_host`, set an address in the workload's git-ignored tfvars:
+**Set a static address when the workload needs one.** Ansible reaches the
+container through the node, so DHCP leases don't affect the connection.
+Set an address in the workload's git-ignored tfvars when the workload itself
+must keep one:
 
 ```hcl
 lxc_workloads = {
@@ -151,7 +156,8 @@ Then converge the one host, with owner approval:
 task ansible:site -- -l <host>
 ```
 
-Clones join `grp_servers_immutable`, outside the mutable Debian LXC branch.
+Clones join `grp_servers_immutable_lxc` under `grp_servers_immutable`, outside
+the mutable Debian LXC branch.
 Mutable system plays don't target them. Service groups remain independent.
 The required marker path is `/etc/image-build-info`.
 

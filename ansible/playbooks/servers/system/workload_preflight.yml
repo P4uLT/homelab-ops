@@ -1,15 +1,52 @@
 # code: language=ansible
 ---
-# Check the explicit address before connecting to a workload.
-# The marker check confirms presence, not image version or provenance.
+# Check each workload before connecting to it. A VM needs an explicit
+# address; a container needs the node and the ID the connection plugin
+# reads. The marker check confirms presence, not image version or provenance.
 - name: Check the workload prerequisites
   hosts: grp_servers_immutable
   become: false
   gather_facts: false
   tasks:
-    - name: Require an explicit workload address
+    # A fragment from an older layout would otherwise skip every check below.
+    - name: Require a system type group
+      ansible.builtin.assert:
+        that:
+          - >-
+            group_names | intersect(['grp_servers_immutable_lxc',
+            'grp_servers_immutable_vm']) | length == 1
+        fail_msg: >-
+          {{ inventory_hostname }} must be in grp_servers_immutable_lxc or
+          grp_servers_immutable_vm. Apply the node's OpenTofu root to write its
+          inventory fragment again.
+        quiet: true
+
+    - name: Require a container node that exists in the inventory
+      ansible.builtin.assert:
+        that:
+          - proxmox_node is defined and proxmox_node in hostvars
+        fail_msg: >-
+          {{ inventory_hostname }} has no proxmox_node that exists in the
+          inventory. The container connection reaches the node named by
+          proxmox_node. Check the generated fragment
+          ansible/inventory/servers/iac.tf.<node>.yml.
+        quiet: true
+      when: "'grp_servers_immutable_lxc' in group_names"
+
+    - name: Require a container ID
+      ansible.builtin.assert:
+        that:
+          - proxmox_vmid is defined
+        fail_msg: >-
+          {{ inventory_hostname }} has no proxmox_vmid. The container
+          connection runs pct exec with this ID. Check the generated fragment
+          ansible/inventory/servers/iac.tf.<node>.yml.
+        quiet: true
+      when: "'grp_servers_immutable_lxc' in group_names"
+
+    - name: Require an explicit VM address
       vars:
-        workload_group: grp_servers_immutable_{{ inventory_hostname | replace('-', '_') }}
+        workload_group: grp_servers_immutable_vm_{{ inventory_hostname | replace('-', '_') }}
       ansible.builtin.assert:
         that:
           - hostvars[inventory_hostname].get('ansible_host', '') is string
@@ -17,9 +54,9 @@
         fail_msg: >-
           {{ inventory_hostname }} has no explicit, nonblank ansible_host string.
           Record the address in
-          inventory/servers/group_vars/{{ workload_group }}/secrets.sops.yaml
-          with the ct_ipv4 from `task tf:proxmox-jarvis-output -- -json lxcs`.
+          inventory/servers/group_vars/{{ workload_group }}/secrets.sops.yaml.
         quiet: true
+      when: "'grp_servers_immutable_vm' in group_names"
 
     - name: Check the image build marker
       ansible.builtin.stat:
