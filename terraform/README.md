@@ -6,14 +6,13 @@ OpenTofu roots and modules, grouped by provider and target.
 
 - `proxmox/`: one root per PVE server, using the
   [bpg provider](https://github.com/bpg/terraform-provider-proxmox).
-  `proxmox/jarvis/` defines LXC workloads and imported-image VMs in separate
-  maps in its git-ignored tfvars. Node facts are in the root's `locals.tf`.
+  `proxmox/jarvis/` defines LXC and VM workloads in separate maps in its
+  git-ignored tfvars. Node facts are in the root's `locals.tf`.
 - `proxmox/modules/lxc/`: one running container cloned from a golden image.
   DHCP is the default, with optional static addressing in tfvars.
-- `proxmox/modules/vm/`: one VM booted from an imported QCOW2 image.
-  The Jarvis root adds Ansible-managed VM workloads to the generated
-  inventory. See [VM image sources](#vm-image-sources) for download ownership
-  and SSH requirements.
+- `proxmox/modules/vm/`: one VM workload or source template. The Jarvis root
+  adds Ansible-managed workloads to the generated inventory.
+  See [VM image sources](#vm-image-sources) for the import and clone forms.
 - `bootstrap/`: frozen credential and backend roots. `bootstrap/ovh/` creates
   the state backend and uses local state. `bootstrap/pve/<node>/` creates a
   node's Terraform access chain.
@@ -37,9 +36,9 @@ OpenTofu roots and modules, grouped by provider and target.
 - `talos-lab/` (planned): discovery VMs only. Production Talos nodes use bare metal outside Terraform.
 
 A workload apply writes `ansible/inventory/servers/iac.tf.<node>.yml` with
-the hostname and VM or container ID, without an address. Workloads join
-`grp_servers_immutable` through `grp_servers_immutable_<host>` leaves.
-Leaf names repeat the parent name and replace hyphens with underscores.
+Ansible-managed workload names and IDs, without addresses. Review and commit
+that generated fragment. See [Ansible populations](../ansible/README.md#populations)
+for group membership. Store connection addresses in encrypted inventory.
 
 State uses OVH S3, except the OVH bootstrap's local state. Read the
 [state design](BACKEND.md) before a stateful run. Keep state out of git.
@@ -79,19 +78,29 @@ Each scope exposes `task tf:<scope>-plan`, `-apply`, and `-output`:
 | `truenas-gen8` | `truenas/gen8` |
 | `rustfs-gen8` | `rustfs/gen8` |
 
-Pass native OpenTofu arguments after `--`:
+Get owner approval before plans, applies, and other host contact.
+Plan and apply require the root's local tfvars and use `-input=false`.
+Pass native OpenTofu arguments after `--`. Save plans in a private path
+outside Git, for example:
 
 ```sh
-task tf:proxmox-jarvis-plan -- -out=review.tfplan
-task tf:proxmox-jarvis-apply -- review.tfplan
-task tf:proxmox-jarvis-output -- -json lxcs
+task tf:proxmox-jarvis-plan -- -out=/private/path/review.tfplan
 ```
 
-Get owner approval before plans, applies, and other host contact.
-Plan and apply require the root's local tfvars. Both use `-input=false`.
-Output reads saved state without refreshing the API. It needs the state
-credentials but doesn't require the root's connection tfvars.
-Raw key outputs are secret.
+Replace the example path. Review the saved plan. After separate approval,
+apply that exact plan, then remove the private file:
+
+```sh
+task tf:proxmox-jarvis-apply -- /private/path/review.tfplan
+```
+
+Output reads state without refreshing the API. It needs state credentials
+but not the root's connection tfvars. Named output can print sensitive
+values. In a private, unrecorded terminal, read the LXC workload output:
+
+```sh
+task tf:proxmox-jarvis-output -- -json lxcs
+```
 
 Private runners share execution and preconditions. Only the OVH bootstrap
 runner loads the OVH account credential. RustFS commands unset ambient
@@ -258,15 +267,31 @@ VM workloads expose two independent settings in `vm_workloads`:
 | `protection` | `true` | Proxmox blocks deletion of the VM and its disks |
 | `prevent_destroy` | `true` | OpenTofu rejects plans that destroy or replace the VM |
 
-Omitted or null values retain these defaults.
-A deliberate replacement requires both settings to be `false`.
-Proxmox protection must be disabled by an apply before planning the replacement.
-Removing a workload entry also removes its lifecycle guard from the configuration.
-Proxmox protection remains active until explicitly disabled.
-These guards don't replace backups.
+Omitted or null values retain these defaults. Before a replacement or
+deletion, protect data as described in
+[Change a workload's image version](../docs/runbooks/change-workload-image-version.md).
+The guards don't replace backups.
 
-LXC workloads expose only `protection`, with a default of `false`.
-The LXC module doesn't set `prevent_destroy`.
+Removing a guarded entry directly fails at plan because its
+`prevent_destroy` input is unknown outside the configuration. To remove
+a guarded workload:
+
+1. Keep the entry and set `prevent_destroy = false`. If PVE `protection`
+   is enabled, set it to `false` and apply that change with owner
+   approval before planning the destroy. PVE protection stays active
+   until you explicitly disable it.
+2. With owner approval, plan `-destroy -target='module.<name>["<entry>"]'`
+   through the node's workload plan task, such as
+   `task tf:proxmox-jarvis-plan`. Confirm that the target and each volume
+   deletion are approved. Stop if the plan changes anything else.
+3. After separate approval, run the matching apply task with the same
+   arguments. Remove the configuration entry only after the destroy succeeds.
+
+LXC workloads expose the same two settings in `lxc_workloads`. The
+`protection` default is `false` there, and `prevent_destroy` defaults to
+`true`. A deliberate replacement sets `prevent_destroy = false`, plus
+`protection = false` when the entry enabled it. See
+[Change a workload's image version](../docs/runbooks/change-workload-image-version.md).
 
 ## Local tests
 

@@ -6,6 +6,7 @@ Check mode can change a node.
 ## Servers
 
 - [Add a Proxmox VE node](onboard-pve.md): inventory, access, storage, and images.
+- [Reinstall a Proxmox VE node](reinstall-pve.md): restore a node from the repository after its disks are erased.
 - [Pin a host key](pin-host-keys.md): verify the fingerprint before connecting.
 
 ## Terraform access and state
@@ -30,9 +31,12 @@ Check mode can change a node.
 
 ## Images and workloads
 
+- [Test an image locally](test-image-locally.md): check a golden disk before node-side qualification.
 - [Build and qualify golden images](build-base-image.md)
+- [Create the Proxmox VM base template](create-pve-vm-template.md): prepare the clone builder's source template.
 - [Provision an LXC workload](provision-pve-ct.md)
 - [Provision a Proxmox VM from a disk image](provision-pve-vm.md)
+- [Change a workload's image version](change-workload-image-version.md): protect data before replacing a workload.
 - [Keep a Proxmox VM image outside Terraform management](retain-pve-vm-image.md)
 - [Override the Packer plugin locally](override-packer-plugin.md): install a development binary and restore the pinned release, without node contact.
 
@@ -42,3 +46,4 @@ Check mode can change a node.
 - [Terraform state design](../../terraform/BACKEND.md)
 - [OVH object storage conventions](../object-storage.md)
 - [OVH least privilege](../ovh-least-privilege.md)
+- [Where workload data lives](../workload-data.md)

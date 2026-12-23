@@ -26,20 +26,18 @@ Ansible uses `group_vars/all/vars.yml`, with per-machine overrides in group_vars
 Onboarding uses the original account only for that run:
 `task ansible:onboard HOST=<node> IDENTITY=<raw>`. It doesn't store that identity.
 
-Image builds use paramiko, which ignores `~/.ssh/config` and password prompts.
-Supply `pve_ssh_key_path` or a loaded agent. Runtime plays connect to encrypted
-inventory addresses rather than the alias above, using the agent or SSH defaults.
+LXC image provisioning uses paramiko, which ignores `~/.ssh/config` and
+password prompts. Supply `pve_ssh_key_path` or a loaded agent. The VM
+builders follow the [Packer connection paths](../packer/README.md#image-contract).
+Runtime plays use addresses from encrypted inventory, not the alias above.
+They connect with the agent or SSH defaults.
 
 ## Image-build trust
 
-The pinned LXC plugin ignores host keys. Image Ansible uses
-`~/.ssh/known_hosts` through paramiko, with first-contact enrollment enabled.
-Ordinary Ansible SSH uses `ansible/config/known_hosts`.
-
-Before an approved build, independently verify the key in each required store.
-A replacement plugin must verify its own connection and reject unknown or
-changed keys without enrollment. Qualify protected-key or agent access on both
-paths, following [Pin a host key](runbooks/pin-host-keys.md). Manual SSH access alone isn't sufficient.
+The LXC Packer connection and the Ansible image connection have different
+trust rules. Before an approved build, follow
+[Image-build risk](runbooks/pin-host-keys.md#image-build-risk). Manual SSH
+access alone doesn't qualify either connection.
 
 ## Terraform-created machines
 

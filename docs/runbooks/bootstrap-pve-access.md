@@ -59,9 +59,11 @@ Get owner approval before any step that contacts the node.
    importing them. For existing state, review the [address mappings](#recovery).
 4. Apply: `task tf:pve-jarvis-bootstrap-apply -- -auto-approve`. Owner
    approval: the apply writes to the node.
-5. Read the workload token with `task tf:pve-jarvis-bootstrap-output -- -raw token_value`.
-   PVE returns the secret at creation. OpenTofu retains it in encrypted state.
-   Copy it into `terraform/proxmox/jarvis/jarvis.local.auto.tfvars` as
+5. In a private, unrecorded terminal, run
+   `task tf:pve-jarvis-bootstrap-output -- -raw token_value`. This prints
+   the token secret. PVE returns it at creation, and OpenTofu retains it in
+   encrypted state. Copy it into
+   `terraform/proxmox/jarvis/jarvis.local.auto.tfvars` as
    `pve_api_token = "terraform-prov@pve!tf=<secret>"`.
 6. Prove the Terraform token by planning the workload root:
    `task tf:proxmox-jarvis-plan`.
@@ -90,10 +92,16 @@ The `prevent_destroy` guards stay enabled.
 
 Get owner approval before rotating the token.
 
-1. Lift `prevent_destroy` on the token resource in a reviewed commit.
-2. Apply with `-replace="proxmox_user_token.tf"`.
-3. Copy the new `token_value` into the jarvis tfvars.
-4. Restore the guard.
+1. Issue an access-management token if you revoked the previous one.
+2. Lift `prevent_destroy` on the token resource in a reviewed commit.
+3. Plan replacement of `proxmox_user_token.tf`. Stop if the plan changes
+   anything else. After approval, apply with
+   `-replace="proxmox_user_token.tf"`.
+4. Copy the new `token_value` into the workload root's
+   `terraform/proxmox/jarvis/jarvis.local.auto.tfvars`, with the private-terminal precautions in step 5 above.
+   If Packer uses this token, update its private node file too. See
+   [Packer's access](reinstall-pve.md#packers-access).
+5. Restore the guard.
 
 Follow the same policy as [Rotate the S3 credential](rotate-s3-credential.md).
 

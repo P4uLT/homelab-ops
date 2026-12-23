@@ -13,8 +13,14 @@ Get owner approval before the fingerprint scan contacts a node.
 3. Compare them. If they match, pin it:
    `task ansible:hostkey-pin -- <node-ip>`.
 
-The pinned keys live in `ansible/config/known_hosts` (git-ignored). Ansible
-verifies against this file on every run.
+The pins live in the owner's `~/.ssh/known_hosts`. OpenSSH and the Ansible
+image connection read this file. The LXC Packer plugin is an exception below.
+
+## After a reinstall
+
+A reinstall replaces the host key. Remove the old pin first:
+`ssh-keygen -R <node-ip>`. Then read the new fingerprint on the node console,
+compare it, and pin it, as the steps above describe.
 
 ## Image-build risk
 
@@ -22,12 +28,12 @@ The pinned Proxmox LXC plugin disables host-key verification.
 Owner approval for a build must account for that risk, even on a trusted network.
 
 The image Ansible connection uses paramiko through the PVE node.
-Its pinned collection reads `~/.ssh/known_hosts`, not the project trust file.
-The current `[paramiko_connection] host_key_auto_add = true` setting permits
-first-contact enrollment.
+Its pinned collection reads `~/.ssh/known_hosts`, the same file the pin task
+writes. The current `[paramiko_connection] host_key_auto_add = true` setting
+permits first-contact enrollment.
 
-Before an approved build, install the console-verified key in both required
-trust stores. Don't enroll an unverified replacement.
+Before an approved build, install the console-verified key in
+`~/.ssh/known_hosts`. Don't enroll an unverified replacement.
 The plugin's trust input depends on the approved dependency.
 Qualify both connections against unknown and changed keys, without automatic
 enrollment or insecure fallback.

@@ -1,8 +1,12 @@
 # Override the installed Packer plugin locally
 
-Install a local `proxmox-lxc` development build in the default plugin registry,
-then restore the pinned release. Validation and approved builds use the replacement.
-This changes neither the Taskfile nor the committed pin and doesn't contact PVE.
+Install a local `proxmox-lxc` development build into the default plugin
+registry without changing the committed pin or contacting PVE.
+
+Before using `--force`, identify the working binary and keep an approved
+copy if it isn't the official release. The official pinned release rejects
+this repository's `ssh_agent_auth`, so restoring it doesn't restore LXC
+validation or builds. See [Current plugin limits](../../packer/README.md#current-plugin-limits).
 
 ## Before starting
 
@@ -96,6 +100,9 @@ Check the installed plugin listing:
 packer plugins installed | grep '/github.com/leoarry/proxmox-lxc/packer-plugin-proxmox-lxc_v'
 ```
 
-Reinstallation restores the pinned binary but doesn't add the missing safety
-controls. Update and qualify the dependency separately when a suitable release
-is available. That change isn't part of this override procedure.
+The listing confirms the release version, not compatibility. The official
+binary rejects `ssh_agent_auth`, so `task packer:validate` can fail even
+after a successful reinstall. If you need LXC validation or builds, restore
+the approved replacement instead. Reinstalling the release doesn't add the
+missing safety controls. Update and qualify the dependency separately when
+a suitable release is available.

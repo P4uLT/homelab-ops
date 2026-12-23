@@ -1,19 +1,20 @@
 # Provision a Proxmox VM from a disk image
 
-OpenTofu creates the VM from an entry in the root's `vm_images` catalogue.
-The catalogue offers three sources: a managed download, a verified file on
-storage, or an external template. The catalogue and the workload map live in
-the root's git-ignored tfvars. See
-[VM image sources](../../terraform/README.md#vm-image-sources) for the
-contract and the tfvars template in the same root.
+OpenTofu creates the VM from a label in `vm_images`: a managed download,
+an existing file, an external template, or a registered golden image.
+The catalogue and workload maps live in the root's git-ignored tfvars.
+Golden image versions live in the committed `images.auto.tfvars`. See
+[VM image sources](../../terraform/README.md#vm-image-sources) and the
+tfvars example in the workload root.
 
 ## Check the workload state
 
 Get owner approval before contacting the node or the backend. Choose the
 workload root for the target node and verify its backend key. If the node was
 reinstalled, compare the existing state with the resources that survived.
-Preserve the old state and get approval before switching to an empty state.
-See [Move Terraform code or state](move-tf-state.md).
+[Reinstall a Proxmox VE node](reinstall-pve.md) orders the state work.
+Preserve the old state and get approval before any state switch. See
+[Move Terraform code or state](move-tf-state.md).
 
 If OpenTofu already manages the source file, follow
 [Keep a Proxmox VM image outside Terraform management](retain-pve-vm-image.md)
@@ -26,12 +27,21 @@ follow [Bootstrap PVE access](bootstrap-pve-access.md).
    declares. Stock Proxmox VE storage doesn't enable `import` content by
    default. Enable it on the node before planning.
 2. Add the image to `vm_images` in the git-ignored tfvars.
+   - Template form: set `template_id` to an existing external template ID.
+     Don't also set a file or download.
    - File form: `file_name`, `storage`, and `content_type`. The `import`
      type accepts generic cloud names such as `debian-13-generic-amd64.qcow2`.
      The `iso` type requires a versioned `<name>-<ver>.qcow2.img` name.
    - Download form: add `url` and `sha256` to the file fields. Set both or
      neither. A plain `.qcow2` URL goes into `import` content. A `.qcow2.xz`
      URL goes into `iso` content, and PVE decompresses it with `zst`.
+   - Pinned form: the image comes from a golden build. Add the pin to
+     `image_pins` and a `vm_images` entry with the same label. The entry
+     carries capabilities only, `bios`, `cloud_init`, and `ansible`. The
+     registry resolves the artifact, and a pinned entry refuses
+     `file_name`, `url`, and `template_id`. Add the pin only after the
+     build is qualified and registered. [Build and qualify golden
+     images](build-base-image.md) describes the pin step.
 3. Verify the publisher's checksum before you rely on a file-form image. The
    workload root checks the filename, not the file's checksum. A managed
    download verifies its own `sha256` pin when it arrives.
@@ -75,6 +85,31 @@ unrelated changes. After separate approval, apply that exact plan:
 tofu -chdir="$ROOT" apply "$PLAN"
 ```
 
-Check that the VM boots and the service is reachable. Keep the plan outside
-Git and remove it after use. Upgrade the guest from inside the guest rather
-than changing the VM's source image.
+Check that the VM boots and the service is reachable. Keep the plan
+outside Git and remove it after use. For an OS you maintain in the guest,
+upgrade it there. For a golden-image workload, follow
+[Change a workload's image version](change-workload-image-version.md).
+
+A larger disk is an in-place update. The filesystem grows at the next reboot.
+
+## Check the cloud-init result
+
+A PVE template with a native `ciuser` writes the deprecated `user:` string
+field into the cloud-init user-data. The guest warns, and `cloud-init status`
+exits with code 2. Tolerate exit code 2 only for this exact warning:
+
+`'user' of type string is deprecated in 22.2 and scheduled to be removed in 27.2. Use 'users' list instead.`
+
+Any other warning fails the check. Stop and investigate before you continue.
+Cloud-init 27.2 removes the field. When a guest upgrade reaches that release,
+the tolerance breaks. Re-run the check after such an upgrade.
+
+If the guest has no network or account and `cloud-init status` reports
+`disabled-by-generator`, check whether it read its cloud-init drive.
+The VM module uses `scsi30` because a Unified Extensible Firmware
+Interface (UEFI) guest can't see the `ide0` drive. An existing guest can
+keep the old drive while the plan shows no change. To recreate an affected
+workload, first follow the data and approval steps in
+[Change a workload's image version](change-workload-image-version.md).
+To recreate the source template, follow
+[Replace the source template](create-pve-vm-template.md#replace-the-source-template).
