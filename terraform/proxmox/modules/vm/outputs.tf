@@ -8,3 +8,13 @@ output "ipv4_addresses" {
   value       = proxmox_virtual_environment_vm.this.ipv4_addresses
   sensitive   = true
 }
+
+output "disk_size_gib" {
+  description = "Boot disk size in GiB, as the module configures it."
+  value       = var.disk.size
+}
+
+output "protection" {
+  description = "PVE deletion protection, as the module configures it."
+  value       = proxmox_virtual_environment_vm.this.protection
+}

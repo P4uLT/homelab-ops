@@ -263,3 +263,11 @@ lxc_workloads = {
 #     ]
 #   }
 # }
+
+# The source templates (vm_templates in images.auto.tfvars) need a cloud-init
+# account for their drives. A workload clone never uses it: the builder that
+# clones a template writes its own account into the clone.
+# vm_template_initialization = {
+#   username = "<nonroot-account>"
+#   ssh_keys = ["<public-key>"]
+# }

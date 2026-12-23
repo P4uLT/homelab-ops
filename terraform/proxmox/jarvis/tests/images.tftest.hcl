@@ -695,3 +695,265 @@ run "vm_workload_id_above_8999_is_rejected" {
   }
   expect_failures = [var.vm_workloads]
 }
+
+# ---------------------------------------------------------------------
+# The source templates: a pin's import file becomes the template's disk,
+# and the template ID lives in its own range.
+# ---------------------------------------------------------------------
+
+run "a_qemu_pin_builds_the_source_template" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        qemu = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "local-lvm"
+                file_name = "homelab-debian-13-base-qemu-2026.12.23.0.qcow2"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-source = { image_id = "debian-13-base", builder = "qemu", version = "2026.12.23.0" }
+    }
+    vm_templates = {
+      debian-13-source = { id = 9000, image = "debian-13-source" }
+    }
+    vm_template_initialization = {
+      username = "admin"
+      ssh_keys = ["ssh-ed25519 AAAA"]
+    }
+  }
+  assert {
+    condition = (
+      local.template_sources["debian-13-source"] == "local-lvm:import/homelab-debian-13-base-qemu-2026.12.23.0.qcow2" &&
+      module.vm_template["debian-13-source"].vm_id == 9000 &&
+      !module.vm_template["debian-13-source"].protection
+    )
+    error_message = "The source template builds from its pin's import file at its template ID, without PVE protection."
+  }
+}
+
+# The sizing contract: the source template and a minimum workload clone
+# plan together. The mock can't prove the apply branch: the provider clones
+# the template disk, then refuses a workload size below it. The source
+# takes the workload minimum, so a clone never asks for less.
+run "source_and_minimum_workload_size_plan_together" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        clone = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = { template_id = 9005 }
+            }
+          }
+        },
+        qemu = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "local-lvm"
+                file_name = "homelab-debian-13-base-qemu-2026.12.23.0.qcow2"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base   = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+      debian-13-source = { image_id = "debian-13-base", builder = "qemu", version = "2026.12.23.0" }
+    }
+    vm_templates = {
+      debian-13-source = { id = 9000, image = "debian-13-source" }
+    }
+    vm_template_initialization = {
+      username = "admin"
+      ssh_keys = ["ssh-ed25519 AAAA"]
+    }
+    vm_images = { debian-13-base = { bios = "seabios", cloud_init = true } }
+    vm_workloads = {
+      fixture = {
+        id    = 1001
+        image = "debian-13-base"
+        disk  = { size = 32 }
+        initialization = {
+          username = "admin"
+          ssh_keys = ["ssh-ed25519 AAAA"]
+        }
+      }
+    }
+  }
+  assert {
+    condition = (
+      module.vm_template["debian-13-source"].vm_id == 9000 &&
+      module.vm_template["debian-13-source"].disk_size_gib == 32 &&
+      module.vm["fixture"].vm_id == 1001
+    )
+    error_message = "The source template builds at its template ID and takes the workload minimum disk size."
+  }
+}
+
+run "template_id_outside_the_range_is_rejected" {
+  command = plan
+  variables {
+    vm_templates = { debian-13-source = { id = 8999, image = "debian-13-source" } }
+  }
+  expect_failures = [var.vm_templates]
+}
+
+run "template_without_a_pin_label_is_rejected" {
+  command = plan
+  variables {
+    vm_templates = { debian-13-source = { id = 9000, image = "missing" } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "template_refuses_a_pin_of_another_builder" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        clone = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = { template_id = 9001 }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-base = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+    }
+    vm_templates = { debian-13-source = { id = 9000, image = "debian-13-base" } }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "template_id_cannot_be_a_clone_pin_template_id" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        clone = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = { template_id = 9000 }
+            }
+          }
+        },
+        qemu = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "local-lvm"
+                file_name = "homelab-debian-13-base-qemu-2026.12.23.0.qcow2"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      clonebase        = { image_id = "debian-13-base", builder = "clone", version = "2026.12.23.0" }
+      debian-13-source = { image_id = "debian-13-base", builder = "qemu", version = "2026.12.23.0" }
+    }
+    vm_templates = {
+      debian-13-source = { id = 9000, image = "debian-13-source" }
+    }
+    vm_template_initialization = {
+      username = "admin"
+      ssh_keys = ["ssh-ed25519 AAAA"]
+    }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "template_ids_must_be_unique" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        qemu = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "local-lvm"
+                file_name = "homelab-debian-13-base-qemu-2026.12.23.0.qcow2"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-source = { image_id = "debian-13-base", builder = "qemu", version = "2026.12.23.0" }
+    }
+    vm_templates = {
+      source-a = { id = 9000, image = "debian-13-source" }
+      source-b = { id = 9000, image = "debian-13-source" }
+    }
+    vm_template_initialization = {
+      username = "admin"
+      ssh_keys = ["ssh-ed25519 AAAA"]
+    }
+  }
+  expect_failures = [terraform_data.assertions]
+}
+
+run "a_resolved_template_needs_its_cloud_init_account" {
+  command = plan
+  variables {
+    image_registry = {
+      debian-13-base = {
+        qemu = {
+          "2026.12.23.0" = {
+            build_id        = "20261223T000000Z-11111111-1111-4111-8111-111111111111"
+            source_revision = "556d114223c949e0bbd55f48c6e106d1bcd7c3b4"
+            artifacts = {
+              jarvis = {
+                storage   = "local-lvm"
+                file_name = "homelab-debian-13-base-qemu-2026.12.23.0.qcow2"
+                sha256    = "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        }
+      }
+    }
+    image_pins = {
+      debian-13-source = { image_id = "debian-13-base", builder = "qemu", version = "2026.12.23.0" }
+    }
+    vm_templates = {
+      debian-13-source = { id = 9000, image = "debian-13-source" }
+    }
+  }
+  expect_failures = [terraform_data.assertions]
+}

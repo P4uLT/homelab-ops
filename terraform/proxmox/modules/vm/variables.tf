@@ -18,9 +18,20 @@ variable "id" {
   type        = number
 
   validation {
-    condition     = var.id == floor(var.id) && var.id >= 1000 && var.id <= 999999999
-    error_message = "id must be an integer from 1000 to 999999999."
+    condition = (
+      var.id == floor(var.id) && (
+        var.template ? var.id >= 9000 && var.id <= 9099 : var.id >= 1000 && var.id <= 8999
+      )
+    )
+    error_message = "id must be an integer: a template takes 9000 to 9099, a workload 1000 to 8999."
   }
+}
+
+variable "template" {
+  description = "Create the VM as a template: the golden source workload clones come from. A template is always stopped."
+  type        = bool
+  default     = false
+  nullable    = false
 }
 
 variable "name" {
@@ -158,7 +169,8 @@ variable "disk" {
   validation {
     condition = (
       var.disk.size == floor(var.disk.size) && var.disk.size >= 32 &&
-      can(regex("^(scsi([0-9]|[12][0-9]|30)|sata[0-5]|virtio([0-9]|1[0-5]))$", var.disk.interface)) &&
+      # scsi30 is reserved for the cloud-init drive, so disks stop at scsi29.
+      can(regex("^(scsi([0-9]|[12][0-9])|sata[0-5]|virtio([0-9]|1[0-5]))$", var.disk.interface)) &&
       (var.disk.file_format == null ? true : contains(["raw", "qcow2", "vmdk"], var.disk.file_format)) &&
       (var.disk.cache == null ? true : contains(["none", "directsync", "writethrough", "writeback", "unsafe"], var.disk.cache)) &&
       (var.disk.discard == null ? true : contains(["on", "ignore"], var.disk.discard)) &&
@@ -375,7 +387,8 @@ variable "additional_disks" {
   validation {
     condition = alltrue([
       for disk in var.additional_disks :
-      can(regex("^(scsi([0-9]|[12][0-9]|30)|sata[0-5]|virtio([0-9]|1[0-5]))$", disk.interface)) &&
+      # scsi30 is reserved for the cloud-init drive, so data disks stop at scsi29.
+      can(regex("^(scsi([0-9]|[12][0-9])|sata[0-5]|virtio([0-9]|1[0-5]))$", disk.interface)) &&
       disk.interface != var.disk.interface &&
       (
         (disk.size != null ? 1 : 0) +

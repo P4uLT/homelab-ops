@@ -108,6 +108,43 @@ resource "terraform_data" "assertions" {
 
     precondition {
       condition = alltrue([
+        for entry in values(var.vm_templates) :
+        contains(keys(var.image_pins), entry.image)
+      ])
+      error_message = "Every VM template must reference an existing image pin."
+    }
+
+    precondition {
+      condition = alltrue([
+        for label, entry in var.vm_templates :
+        !contains(keys(var.image_pins), entry.image) || var.image_pins[entry.image].builder == "qemu"
+      ])
+      error_message = "A VM template's image pin must use the qemu builder: a template imports a disk file, not a template ID."
+    }
+
+    precondition {
+      condition = alltrue([
+        for label, entry in var.vm_templates :
+        local.template_sources[label] == null || var.vm_template_initialization != null
+      ])
+      error_message = "A resolved VM template needs the cloud-init account for its drive: set vm_template_initialization in the node file."
+    }
+
+    precondition {
+      condition     = length(distinct([for entry in values(var.vm_templates) : entry.id])) == length(var.vm_templates)
+      error_message = "VM template IDs must be unique: two templates can't hold the same ID."
+    }
+
+    precondition {
+      condition = length(setintersection(
+        toset([for entry in values(var.vm_templates) : entry.id]),
+        local.claimed_ids
+      )) == 0
+      error_message = "A VM template ID must not reuse a managed workload ID or a template ID that a clone or iso pin resolves to."
+    }
+
+    precondition {
+      condition = alltrue([
         for image in values(local.referenced_vm_images) :
         anytrue([
           for ds in data.proxmox_datastores.node.datastores :

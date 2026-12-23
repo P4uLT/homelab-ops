@@ -73,7 +73,7 @@ run "cloud_init_image_waits_for_the_guest_ipv4_address" {
       cloud_init = true
     }
     initialization = {
-      username = "admin"
+      username = "mockadmin"
       ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
     }
   }
@@ -87,6 +87,24 @@ run "cloud_init_image_waits_for_the_guest_ipv4_address" {
       length(proxmox_virtual_environment_vm.this.initialization) == 1
     )
     error_message = "A cloud-init image must wait for the guest address and initialize identity."
+  }
+}
+
+run "cloud_init_drive_sits_on_the_reserved_scsi_slot" {
+  command = plan
+  variables {
+    image = {
+      file_id    = "local:iso/debian-13-base.qcow2.img"
+      cloud_init = true
+    }
+    initialization = {
+      username = "mockadmin"
+      ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
+    }
+  }
+  assert {
+    condition     = proxmox_virtual_environment_vm.this.initialization[0].interface == "scsi30"
+    error_message = "The cloud-init drive must sit on scsi30, the slot UEFI guests see and disk validation reserves."
   }
 }
 
@@ -304,5 +322,43 @@ run "replacement_is_allowed_after_disabling_both_guards" {
   assert {
     condition     = !proxmox_virtual_environment_vm.this.protection
     error_message = "A deliberate replacement must keep Proxmox deletion protection disabled."
+  }
+}
+
+# A source template swap needs a request: a pin move alone plans an
+# in-place change of import_from. The guard defaults on, and OpenTofu
+# refuses a requested replacement while it's on; the mock provider
+# below shows the replacement planned once the guard is off.
+
+run "the_template_guard_defaults_on" {
+  command = plan
+  assert {
+    condition     = var.prevent_destroy == true
+    error_message = "The template guard must default to on, like the container guard."
+  }
+}
+
+run "a_requested_replacement_plans_the_new_disk_with_the_guard_off" {
+  command = plan
+  variables {
+    prevent_destroy = false
+    template        = true
+    id              = 9000
+    name            = "debian-13-source"
+    image = {
+      file_id    = "local:import/fixture-qemu-next.qcow2"
+      cloud_init = true
+    }
+    initialization = {
+      username = "mockadmin"
+      ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
+    }
+  }
+  plan_options {
+    replace = [proxmox_virtual_environment_vm.this]
+  }
+  assert {
+    condition     = proxmox_virtual_environment_vm.this.disk[0].import_from == var.image.file_id
+    error_message = "With the guard off and the replacement requested, the template must plan the new imported disk."
   }
 }

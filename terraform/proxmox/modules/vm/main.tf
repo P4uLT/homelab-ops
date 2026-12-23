@@ -5,13 +5,16 @@ resource "proxmox_virtual_environment_vm" "this" {
   description = var.description
   tags        = var.tags
 
-  bios                = var.bios
-  machine             = var.machine
-  boot_order          = var.boot_order != null ? var.boot_order : [var.disk.interface]
-  scsi_hardware       = var.scsi_hardware
-  hotplug             = length(var.hotplug) == 0 ? "0" : join(",", sort(var.hotplug))
-  protection          = var.protection
-  started             = var.started
+  bios          = var.bios
+  machine       = var.machine
+  boot_order    = var.boot_order != null ? var.boot_order : [var.disk.interface]
+  scsi_hardware = var.scsi_hardware
+  hotplug       = length(var.hotplug) == 0 ? "0" : join(",", sort(var.hotplug))
+  protection    = var.protection
+  template      = var.template
+  # A template is never started. Left true, the provider would wait for the
+  # agent IP of a guest that never runs.
+  started             = var.template ? false : var.started
   on_boot             = var.start_on_boot
   reboot_after_update = var.reboot_after_update
 
@@ -109,7 +112,9 @@ resource "proxmox_virtual_environment_vm" "this" {
     for_each = var.initialization == null ? [] : [var.initialization]
     content {
       datastore_id = var.storage
-      interface    = "ide0"
+      # A UEFI guest doesn't see an ide0 drive. The cloud-init drive sits on
+      # scsi30, the slot the disk validation reserves for it.
+      interface = "scsi30"
 
       ip_config {
         ipv4 {

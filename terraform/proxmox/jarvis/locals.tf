@@ -66,6 +66,20 @@ locals {
     workload.template != null ? workload.template : try(local.pinned_archive_sources[workload.image], null)
   }
 
+  # The import file each VM template's pin resolves to on this node. Null
+  # means the pin didn't resolve; a check names the reason, and the
+  # template stays out of the module plan.
+  template_sources = {
+    for label, entry in var.vm_templates : label => try(local.pinned_file_sources[entry.image], null)
+  }
+
+  # The templates this root can build: the pin resolves to an import file,
+  # and the node carries the cloud-init account every template drive needs.
+  buildable_vm_templates = {
+    for label, entry in var.vm_templates : label => entry
+    if local.template_sources[label] != null && var.vm_template_initialization != null
+  }
+
   external_vm_images = {
     for label, image in var.vm_images : label => image
     if image.file_name != null && image.url == null &&
@@ -106,6 +120,13 @@ locals {
     [for workload in values(var.lxc_workloads) : workload.id],
     [for workload in values(var.vm_workloads) : workload.id],
   )
+
+  # Every ID this node gives to a workload or to a template a clone or iso
+  # pin resolves to. A source template ID must not reuse any of them.
+  claimed_ids = toset(concat(
+    local.managed_workload_ids,
+    [for source in values(local.pinned_template_sources) : source if source != null],
+  ))
 
   # The pins whose registry entry is missing: an unknown image, builder, or
   # version. The checks name each one.
