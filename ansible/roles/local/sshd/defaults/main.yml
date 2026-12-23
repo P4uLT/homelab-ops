@@ -1,0 +1,4 @@
+---
+# Only an image build restores the package's sshd_config. A server can hold
+# settings of its own there, so the default leaves that file alone.
+sshd_restore_package_config: false

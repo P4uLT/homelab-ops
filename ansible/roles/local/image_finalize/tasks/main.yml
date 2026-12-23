@@ -9,6 +9,10 @@
 - name: Seal the clone identity
   ansible.builtin.import_tasks: identity.yml
 
+- name: Reset the first-boot state
+  ansible.builtin.import_tasks: cloud_init.yml
+  when: image_finalize_cloud_init
+
 - name: Record the image build
   ansible.builtin.copy:
     content: "{{ image_finalize_marker | to_nice_json }}\n"
@@ -20,6 +24,7 @@
     image_finalize_marker:
       image: "{{ image_finalize_name }}"
       version: "{{ image_finalize_version }}"
+      build_id: "{{ image_finalize_build_id }}"
       parent: "{{ image_finalize_parent }}"
       built: "{{ ansible_facts.date_time.iso8601 }}"
 

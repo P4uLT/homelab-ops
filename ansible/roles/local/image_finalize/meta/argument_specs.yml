@@ -9,9 +9,17 @@ argument_specs:
         required: true
       image_finalize_version:
         type: str
-        description: The artifact version, recorded in the marker.
+        description: The CalVer version, recorded in the marker.
+        required: true
+      image_finalize_build_id:
+        type: str
+        description: The build ID, recorded in the marker.
         required: true
       image_finalize_parent:
         type: str
         description: The parent volid, recorded in the marker.
         required: true
+      image_finalize_cloud_init:
+        type: bool
+        description: Reset cloud-init so each clone runs its first boot.
+        default: false

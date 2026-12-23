@@ -4,21 +4,24 @@ Seal a Debian golden image without leaving a shared clone identity.
 
 ## Decision and scope
 
-Run after the final boot and package installation: later steps can recreate
-identity or cache state. Sealing is an image operation, separate from runtime
-population policy.
+Seal the image after its final boot and package installation. A later boot
+or package operation can recreate identity or cache state. Don't use this
+role for runtime population policy.
 The target needs privileged access, systemd, and facts gathered earlier in the build.
 Missing build-time facts fail before identity changes.
 
 ## Interface
 
-The [argument specifications](meta/argument_specs.yml) require the image name, version, and parent.
+The [argument specifications](meta/argument_specs.yml) require the image name, version, build ID, and parent.
 The build marker uses those inputs and the previously gathered fact timestamp.
+Set `image_finalize_cloud_init` to true for a disk image that cloud-init boots on each clone.
 
 ## Flow
 
 - [Identity](tasks/identity.yml): install and enable next-boot host-key generation,
   lock the root password, remove shared host keys, and empty the machine identity.
+- [First-boot state](tasks/cloud_init.yml): when enabled, require `cloud-init` and `growpart`,
+  leave only loopback in `/etc/network/interfaces`, and reset the cloud-init state.
 - [Entry point](tasks/main.yml): record the image build in `/etc/image-build-info`.
 - [Package state](tasks/packages.yml): clean unused packages and archives,
   then remove and recreate the empty package-list directory.

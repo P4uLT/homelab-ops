@@ -5,13 +5,10 @@
 # close a login. A broken key or a bad sshd_config strands the machine on its
 # console, so verify the console before starting the run.
 #
-# The image build constrains this. It reaches the node as root with a
-# password through packer/hosts/<node>.local.pkrvars.hcl. The password half
-# needs that path to hold a key first.
-#
-# `prohibit-password`, not `no`. A PVE cluster and live migration reach
-# between nodes as root by key, so closing root entirely would break both.
-# The password is what goes away, not the key.
+# An image build applies the same role, without this play's reload. The build
+# also constrains this play. It reaches the node as root with a password
+# through packer/hosts/<node>.local.pkrvars.hcl. The password half needs that
+# path to hold a key first.
 - name: Close the login a raw machine shipped with
   hosts: grp_servers_mutable
   gather_facts: false
@@ -32,41 +29,13 @@
           strand this machine. Stop here and use the console.
         quiet: true
 
-    - name: Refuse password authentication, and root without a key
-      ansible.builtin.copy:
-        dest: /etc/ssh/sshd_config.d/10-homelab.conf
-        mode: "0644"
-        content: |
-          # Managed by homelab-ops. Manual edits are overwritten.
-          PermitRootLogin prohibit-password
-          PasswordAuthentication no
-          KbdInteractiveAuthentication no
+    # The role asserts what sshd resolves before the reload below, so a
+    # mismatch stops the play while the old settings still run. That's what
+    # makes this step safe.
+    - name: Apply the SSH login policy
+      ansible.builtin.import_role:
+        name: sshd
       become: true
-
-    # The reload comes after this assert, so a mismatch stops the play before
-    # sshd re-reads anything. That's what makes this step safe.
-    - name: Read the settings sshd resolves
-      ansible.builtin.command:
-        cmd: sshd -T
-      become: true
-      register: sshd_effective
-      changed_when: false
-
-    - name: Assert the settings took effect
-      ansible.builtin.assert:
-        that:
-          # without-password is the older name for prohibit-password, and
-          # sshd prints whichever its version prefers.
-          - >-
-            'permitrootlogin prohibit-password' in sshd_effective.stdout
-            or 'permitrootlogin without-password' in sshd_effective.stdout
-          - "'passwordauthentication no' in sshd_effective.stdout"
-          - "'kbdinteractiveauthentication no' in sshd_effective.stdout"
-        fail_msg: >-
-          sshd resolves other settings than this play wrote, so another
-          drop-in outranks 10-homelab.conf. Nothing was reloaded. Fix the
-          precedence from the console.
-        quiet: true
 
     # The reload is a task, not a handler. The drop-in can already be in place
     # from a failed run. A notify stays silent then, and the running sshd

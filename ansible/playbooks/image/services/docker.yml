@@ -2,7 +2,7 @@
 ---
 # The Docker golden image, on the base artifact: the service twin of
 # servers/services/docker.yml, which applies the same role on the fleet side.
-# Entry: playbooks/image.yml with --limit builder-docker. The interpreter and
+# Entry: playbooks/image.yml with --limit builder-lxc-docker. The interpreter and
 # the shared prepare and seal phases come from the image entry point, like every image. The policy lives in the
 # builders inventory's grp_services_docker group_vars, so the image installs
 # Docker the way the fleet does.

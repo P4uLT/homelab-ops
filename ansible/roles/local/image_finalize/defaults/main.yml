@@ -1,0 +1,4 @@
+---
+# Only builders whose clones boot through cloud-init turn the reset on.
+# The default off keeps the other builds unchanged.
+image_finalize_cloud_init: false
