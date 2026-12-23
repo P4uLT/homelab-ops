@@ -190,3 +190,4 @@ bare metal. Use `host` only when the system type is unknown.
 - `.agents/skills/identity-separation`: which layer may carry this homelab's identity.
 - `.agents/skills/ansible-layout`: where a play, a layer, or a file belongs.
 - `.agents/skills/ansible-roles`: when a local role earns its directory.
+- `.agents/skills/guest-ids`: which ID a PVE guest takes, and what an ID change destroys.
