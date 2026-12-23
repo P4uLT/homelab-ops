@@ -1,8 +1,8 @@
 ---
-# The Docker policy for the fleet. It mirrors the image copy in
-# inventory/builders/group_vars/grp_services_docker/vars.yml: Ansible shares no
-# group_vars between inventories, so each inventory declares its own. Keep the
-# two in step, unless a runtime host genuinely needs something else.
+# The Docker policy for the fleet and for the images. The builders inventory
+# links this directory: inventory/builders/group_vars/grp_services_docker
+# points here. One file serves both sides, so they can't drift apart. A host
+# that genuinely needs something else overrides it in its own group_vars.
 docker_daemon_options:
   # journald caps itself; json-file grows without bound on a busy host.
   log-driver: journald

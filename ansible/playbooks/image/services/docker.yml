@@ -4,8 +4,8 @@
 # servers/services/docker.yml, which applies the same role on the fleet side.
 # Entry: playbooks/image.yml with --limit builder-lxc-docker. The interpreter and
 # the shared prepare and seal phases come from the image entry point, like every image. The policy lives in the
-# builders inventory's grp_services_docker group_vars, so the image installs
-# Docker the way the fleet does.
+# grp_services_docker group_vars, the servers copy that the builders inventory
+# links, so the image installs Docker the way the fleet does.
 - name: Build the docker golden image
   hosts: grp_image_builders_docker
   gather_facts: false
