@@ -8,7 +8,8 @@ for how the client account, share, and filesystem permissions fit together.
 
 ## Before you start
 
-Check these conditions before you change the configuration:
+Get owner approval before contacting TrueNAS or the client, including for
+plans and access tests. Check these conditions first:
 
 - The pool and the provisioning access exist. See
   [Bootstrap TrueNAS](bootstrap-truenas.md).
@@ -49,8 +50,9 @@ Replace the following:
 - `BACKUP_GROUP`: the TrueNAS group used for these requests.
 - `NAS_HOST`: the NAS management address, used in the mount command.
 
-To authorize a subnet, replace `hosts` with `networks = ["192.0.2.0/24"]`.
-An export needs at least one host or network. The module rejects `/0`.
+To authorize a subnet, replace `hosts` with `networks = ["NFS_SUBNET_CIDR"]`.
+Supply the subnet in prefix notation, including the prefix length. An export
+needs at least one host or network. The module rejects `/0`.
 
 ## Apply the export
 

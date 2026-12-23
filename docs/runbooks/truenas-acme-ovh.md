@@ -81,9 +81,16 @@ If RustFS is enabled, select a certificate that covers its HTTPS name.
 
 1. Record the previous certificate ID and HTTPS endpoint for RustFS.
 2. Set `rustfs_app_certificate_id` to the selected ID in the storage root's local input file.
-3. Run `task tf:truenas-gen8-plan`. Stop unless the plan only changes the intended RustFS configuration. After approval, run `task tf:truenas-gen8-apply`.
-4. Verify the certificate chain and name on the RustFS HTTPS port. If you use a proxy, verify a signed S3 request through it as well. If the endpoint changes, update `rustfs_endpoint`. Keep TLS verification on.
-5. Verify RustFS health. If RustFS fails, restore its previous certificate ID and matching client endpoint. Preview and obtain approval before applying that rollback.
+3. Run `task tf:truenas-gen8-plan`. Stop unless only the intended RustFS
+   configuration changes.
+4. After approval, run `task tf:truenas-gen8-apply`.
+5. Verify the certificate chain and name on the RustFS HTTPS port. If you
+   use a proxy, verify a signed S3 request through it too.
+6. If the endpoint changed, update `rustfs_endpoint` in the RustFS root.
+   Keep TLS verification on.
+7. Check RustFS health. If the check fails, preview a rollback to the
+   previous certificate ID and matching client endpoint. Apply it only
+   after approval.
 
 The storage root needs only certificate IDs. Read the named output rather than the whole bootstrap state. Don't use a certificate data source for this handoff. It can store the certificate's private key in the storage root's state if TrueNAS returns it.
 

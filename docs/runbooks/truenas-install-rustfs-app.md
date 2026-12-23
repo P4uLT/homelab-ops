@@ -44,15 +44,21 @@ input. Read it from the TrueNAS Apps catalog before the first apply.
 
 ```sh
 task tf:truenas-gen8-plan
+```
+
+Expect the Docker configuration, catalog configuration, and application.
+Stop on any deletion or replacement. The plan masks application `values`
+because they include both keys.
+
+After approval, run the apply. Review its fresh plan against the same
+criteria before confirming:
+
+```sh
 task tf:truenas-gen8-apply
 ```
 
-Review the plan before the apply. Expect the Docker configuration, the catalog
-configuration, and the application. Stop on any deletion or replacement. The
-plan masks the application `values` on purpose: both keys travel inside it.
-
-Turning the gate off after install plans removal. That's a teardown, not a way
-to stop the application.
+After installation, setting `rustfs_app_enabled = false` plans removal.
+Don't use it to stop the application temporarily.
 
 ## Create the buckets and users
 
@@ -76,32 +82,37 @@ the old value by `1073741824`. Keep the bucket names and access keys unchanged.
 For `wal-g` and `loki`, carry over `s3:DeleteObject` in
 `additional_object_actions` to keep their existing permissions.
 
+Each bucket gets one user, one policy, and one quota. The default policy
+allows bucket listing and object reads, writes, and multipart uploads.
+Add actions only when the client needs them. The `k8s-backups` policy is
+provisional until you choose its backup tool.
+
+Before planning, set `PLAN` to an absolute path in a private directory.
+Keep the plan out of Git:
+
 ```sh
-task tf:rustfs-gen8-plan -- -out=review.tfplan
-# Review the plan before applying it.
-task tf:rustfs-gen8-apply -- review.tfplan
+task tf:rustfs-gen8-plan -- -out="$PLAN"
 ```
 
-Each bucket gets one user, one policy, and one quota. The default policy allows
-bucket listing and object reads, writes, and multipart uploads. Add actions
-only when the client needs them. The backup tool for `k8s-backups` is still
-open, so its policy is provisional.
+The plan checks cluster and disk health and fails when the cluster or a
+disk is offline. It fails if a bucket's `location_constraint` differs
+from the server region. Omit the constraint in the server's own region.
+`us-east-1` is the default and isn't an accepted value. Use `EU` for
+`eu-west-1`. Review any warnings about buckets missing from the catalog.
+The root exports no outputs, so the first plan may remove old state outputs.
 
-The plan reads the cluster before it writes. It fails when the cluster is
-offline, when a disk is offline, or when a bucket `location_constraint`
-differs from the server region. Omit the constraint on the server's own
-region: `us-east-1` is the default and isn't an accepted value, and `EU` is
-the accepted alias for `eu-west-1`.
-It also warns when RustFS holds a bucket that the catalog doesn't declare.
+Stop on any deletion or replacement. Removing or renaming an entry plans
+bucket destruction. Changes to Object Lock, the namespace, or creation
+options such as tags plan replacement. Keep `force_destroy` off to protect
+non-empty buckets. Removing a configured `versioning` value suspends
+versioning.
 
-This root exports no Terraform outputs. The first plan may remove outputs
-stored in the state. Review that state change like any other plan.
+After separate approval, apply this exact plan and remove the private
+plan file after use:
 
-Stop on any deletion or replacement. Removing or renaming a bucket entry
-plans its destruction. Changes to Object Lock, the namespace, or creation
-options such as tags plan replacement. Keep `force_destroy` off to prevent
-deletion of non-empty buckets. Removing a configured `versioning` value
-suspends versioning.
+```sh
+task tf:rustfs-gen8-apply -- "$PLAN"
+```
 
 ## Check the result
 

@@ -25,7 +25,10 @@ The privileged OpenTofu bootstrap issues certificates from the named list and ca
 
 Names displayed in TrueNAS are separate from DNS names. The optional `acme.name_prefix` defaults to `truenas`. For example, `truenas-admin-csr` names a signing request in TrueNAS but isn't a hostname. Use a local override if you need a different label.
 
-TrueNAS renews each certificate in place. Applications keep the same ID on normal renewal. Check the certificate each endpoint serves after renewal, since a failed reload can leave an old certificate in use.
+TrueNAS renews certificates in place. Applications keep the same ID on
+normal renewal. A failed reload can leave an old certificate in use. Follow
+[Verify renewal](runbooks/truenas-acme-ovh.md#verify-renewal-and-rotate-credentials)
+to check what each endpoint serves.
 
 Certificate issuance needs a TrueNAS DNS authenticator ID, not a provider name. For a preconfigured authenticator, set `acme.dns_authenticator_id` and omit the OVH endpoint and credentials. TrueNAS still needs a working credential for that authenticator.
 

@@ -14,7 +14,8 @@ for how the client account, share, and filesystem permissions fit together.
 
 ## Before you start
 
-Check these conditions before you change the configuration:
+Get owner approval before contacting TrueNAS, Proxmox, or the test client.
+Check these conditions before changing the configuration:
 
 - The pool and the provisioning access exist. See
   [Bootstrap TrueNAS](bootstrap-truenas.md).
@@ -32,10 +33,10 @@ Check these conditions before you change the configuration:
 
 ## Declare the dataset
 
-Copy the
+If the storage tfvars file is absent, copy the
 [storage example](../../terraform/truenas/gen8/gen8.local.auto.tfvars.example)
-to `terraform/truenas/gen8/gen8.local.auto.tfvars` if that file doesn't exist.
-Otherwise, add this entry to its `datasets` map:
+to `terraform/truenas/gen8/gen8.local.auto.tfvars`. In that local file, add
+or update the following entry in `datasets`:
 
 ```hcl
 iso = {

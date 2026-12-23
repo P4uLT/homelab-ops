@@ -19,8 +19,7 @@ replaces the ACL. This model applies in the web interface and through the API.
 
 ![An SMB or NFS share provides a path, the protocol selects the account, and the filesystem ACL checks that account's rights.](assets/truenas-access.svg)
 
-File permissions are required. NFS mapping is optional. The owner doesn't
-need to change. [Archify source](assets/truenas-access.workflow.json).
+[Archify source](assets/truenas-access.workflow.json).
 
 | Client | Which identity does TrueNAS check? |
 | --- | --- |

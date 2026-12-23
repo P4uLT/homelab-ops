@@ -8,7 +8,8 @@ for how the client account, share, and filesystem permissions fit together.
 
 ## Before you start
 
-Check these conditions before you change the configuration:
+Get owner approval before contacting either system, including for plans,
+storage changes, and client tests. Check these conditions first:
 
 - The pool, the provisioning access, and the accounts exist. See
   [Bootstrap TrueNAS](bootstrap-truenas.md).
@@ -57,15 +58,13 @@ not the share, limits the reader account.
 
 For an existing dataset, keep its current `share_type` and `acltype`.
 Changing either can require replacement. See
-[Recover TrueNAS storage](recover-truenas-storage.md) before that path.
+[Recover TrueNAS storage](recover-truenas-storage.md) before changing them.
 
-Proxmox lists ISO images under `template/iso/` in the share. Create that
-path as a publisher before you connect the storage. `pve-iso-reader` has no
-right to create it.
-
-1. Run `task tf:truenas-gen8-plan` and review the dataset, its ACL, and the
-   share.
+1. Run `task tf:truenas-gen8-plan` and review the dataset, ACL, and share.
 2. Run `task tf:truenas-gen8-apply` after approval.
+3. As a publisher, create `template/iso/` in the share before connecting
+   PVE storage. PVE lists ISO images there. `pve-iso-reader` can't create
+   that path.
 
 ## Register the storage in Proxmox
 

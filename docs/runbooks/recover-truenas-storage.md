@@ -1,9 +1,10 @@
 # Recover TrueNAS storage
 
 Use this page after a TrueNAS reinstall, a deleted dataset, or a failed
-replacement.
+replacement. Get owner approval before contacting TrueNAS or planning.
+Get separate approval for the exact pool or dataset before deleting it.
 
-## Adopt an existing pool
+## Decide whether to keep an existing pool
 
 The pinned provider can't adopt a pool that TrueNAS created outside OpenTofu.
 TrueNAS names the members of such a pool by their partition identifier. The
@@ -20,11 +21,13 @@ zpool status tank -v
 An identifier such as `b4f9b71d-d7a5-4071-94f0-84dfa204772e` confirms the pool
 came from TrueNAS, not from OpenTofu.
 
-- **Pool with no data you need:** delete it in TrueNAS. Open **Storage**, open
-the pool menu, select **Export/Disconnect**, and enable **Destroy data**. Run
-the bootstrap plan again. OpenTofu creates the pool.
-- **Pool that holds data:** keep it outside OpenTofu. Don't import it, and
-don't add it to the configuration.
+- **Pool with no data you need:** verify the pool name and disks by serial
+  number. With approval for that exact pool, open **Storage**, open the
+  pool menu, select **Export/Disconnect**, and enable **Destroy data**.
+  Then follow [Bootstrap TrueNAS](bootstrap-truenas.md) to review the plan
+  and apply it after approval.
+- **Pool that holds data:** leave it outside OpenTofu. Don't import it or
+  add it to the configuration.
 
 A pool the bootstrap creates stays manageable. Run one plan after the first
 apply and confirm it reports no topology change.
@@ -61,9 +64,10 @@ non-recursive deletion when snapshots, child datasets, or volumes exist.
 If a dataset disappears outside OpenTofu, refresh can fail with
 `Missing Resource Identity After Read`.
 
-1. Back up the state.
-2. Remove only that entry with `tofu state rm`.
-3. Plan again. The plan shows the resources to recreate.
+1. Confirm the dataset is gone and back up the state.
+2. Get approval for the exact address, then remove only that entry with
+   `tofu state rm`.
+3. Plan again. The plan must show only the intended resources to recreate.
 
 ## Next steps
 

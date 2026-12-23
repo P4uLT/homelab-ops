@@ -9,7 +9,9 @@ for how the client account, share, and filesystem permissions fit together.
 
 ## Before you start
 
-Check these conditions before you change the configuration:
+Get owner approval before contacting TrueNAS or Home Assistant, including
+for plans and client tests. Check these conditions before you change the
+configuration:
 
 - Home Assistant runs on Home Assistant OS. A container installation has no
   Supervisor and no **Storage** panel.
@@ -22,6 +24,10 @@ Check these conditions before you change the configuration:
   stopped.
 
 ## Declare the dataset
+
+For an existing dataset, keep its current `share_type` and `acltype`.
+Changing either can require replacement. See
+[Recover TrueNAS storage](recover-truenas-storage.md) before changing them.
 
 Add this entry to `datasets` in `terraform/truenas/gen8/gen8.local.auto.tfvars`:
 
@@ -46,10 +52,6 @@ ha_backups = {
 
 Backups are large archives written and read as a whole, so `recordsize` uses
 `1M` and compression stays on the cheap `lz4` algorithm.
-
-For an existing dataset, keep its current `share_type` and `acltype`.
-Changing either can require replacement. See
-[Recover TrueNAS storage](recover-truenas-storage.md) before that path.
 
 1. Run `task tf:truenas-gen8-plan` and review the dataset, its ACL, and the
    share.
@@ -78,11 +80,11 @@ ones Home Assistant creates before updates.
 
 ## Test the backup
 
-1. Open **Settings > System > Backups** and create a backup. Choose the
-   `truenas_backups` location if it isn't the default.
-2. Confirm the archive appears in `tank/ha-backups` on TrueNAS.
-3. Delete the backup from the **Backups** page. Confirm the file leaves the
-   dataset. This proves the prune right.
+1. Open **Settings > System > Backups** and create a disposable backup.
+   Choose `truenas_backups` if it isn't the default.
+2. Confirm that archive appears in `tank/ha-backups` on TrueNAS.
+3. Delete only the disposable backup from the **Backups** page. Confirm it
+   leaves the dataset. This checks prune access, not restore.
 4. Manage retention from Home Assistant's backup settings if you use
    automatic backups.
 

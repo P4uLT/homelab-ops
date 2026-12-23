@@ -7,10 +7,11 @@ This module sets ACL entries, not the owning user or group.
 
 ## Enable ACL management
 
-Set `provision_dataset_acls = true` in the bootstrap tfvars and apply the
-approved role change. This grants filesystem attribute read and write roles to
-the storage identity. TrueNAS doesn't scope these roles to one dataset. The
-storage identity still can't manage users or groups.
+Get owner approval before contacting TrueNAS, including for a plan. The
+bootstrap flag `provision_dataset_acls = true` grants filesystem attribute
+read and write roles to the storage identity. TrueNAS doesn't scope those
+roles to a single dataset. The identity still can't manage users or groups.
+Review the role change before applying it with approval.
 
 To use named users or groups in the ACL, also set
 `provision_group_lookup = true`. This grants account and group read access
@@ -80,10 +81,11 @@ default entry, so new children inherit the same rights.
 1. Get owner approval before contacting TrueNAS or running a plan.
 2. For an existing dataset, check its owner, owning group, and ACL in
    **Datasets > Permissions**. The resource replaces the full ACL on that path.
-3. Run `task tf:truenas-gen8-plan` and review the planned ACL. By default, it
-   doesn't change existing files or directories below the dataset root.
-   Set `recursive = true` to replace their ACLs too. With recursion enabled,
-   `traverse = true` also crosses child datasets.
+3. Decide the scope before planning. By default, the change doesn't affect
+   existing files or directories below the dataset root. Set
+   `recursive = true` to replace their ACLs too. With recursion enabled,
+   `traverse = true` also crosses child datasets. Run
+   `task tf:truenas-gen8-plan` and review the planned ACL.
 4. Run `task tf:truenas-gen8-apply` after approval.
 5. Check the owner, owning group, and ACL in **Datasets > Permissions**.
 6. Test allowed and denied access with the actual client accounts.
