@@ -66,6 +66,28 @@
       ansible.builtin.import_role:
         name: apt
 
+    # Security updates run in every image, LXC and VM alike.
+    - name: Schedule Debian unattended upgrades
+      ansible.builtin.copy:
+        src: 20auto-upgrades
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Limit automatic updates to security
+      ansible.builtin.copy:
+        src: 52unattended-upgrades-local
+        dest: /etc/apt/apt.conf.d/52unattended-upgrades-local
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Enable the unattended upgrades service
+      ansible.builtin.systemd_service:
+        name: unattended-upgrades.service
+        enabled: true
+
     - name: Set the UTF-8 locale
       ansible.builtin.copy:
         src: locale.conf

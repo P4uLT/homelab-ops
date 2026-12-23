@@ -3,6 +3,7 @@
 image_base_apt_packages:
   - curl
   - ca-certificates
+  - unattended-upgrades
 apt_packages: "{{ image_base_apt_packages }}"
 
 # Keep the container's optional wait unit out of the boot sequence.

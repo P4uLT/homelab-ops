@@ -1,0 +1,5 @@
+// Automatic updates: security origins only. Debian's default file also
+// takes the ordinary stable updates.
+// An APT directive, not a comment, needed because APT adds lists up across files.
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern:: "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
