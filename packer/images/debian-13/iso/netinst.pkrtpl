@@ -1,0 +1,91 @@
+# The Debian netinst preseed for the iso recipe. The iso template renders
+# it with templatefile(): the bake account, the install disk, and the
+# bcrypt hash of the throwaway install password. The preseed travels over
+# plain HTTP, so it carries the hash, never the password itself.
+#
+# The account carries passwordless sudo for the Ansible bake. The last
+# provisioner removes the account, its sudoers file, and the installer
+# leftovers before the image is published.
+d-i debian-installer/locale string en_US.UTF-8
+d-i keyboard-configuration/xkb-keymap select us
+d-i netcfg/choose_interface select auto
+d-i netcfg/get_hostname string debian-build
+d-i netcfg/get_domain string local
+# netplan lands in late_command; the installer then copies its own netplan
+# file naming the build guest's interface, and the seal keeps it. loopback
+# stops that copy.
+d-i netcfg/target_network_config select loopback
+d-i mirror/country string manual
+d-i mirror/protocol select https
+d-i mirror/https/hostname string deb.debian.org
+d-i mirror/https/directory string /debian
+d-i mirror/https/proxy string
+d-i passwd/root-login boolean false
+d-i passwd/make-user boolean true
+d-i passwd/user-fullname string ${build_user}
+d-i passwd/username string ${build_user}
+d-i passwd/user-password-crypted password ${build_password_hash}
+d-i user-setup/encrypt-home boolean false
+d-i clock-setup/utc boolean true
+# The name tzdata itself uses. Plain UTC works, but a tzdata upgrade renames it.
+d-i time/zone string Etc/UTC
+d-i clock-setup/ntp boolean true
+d-i partman-auto/disk string ${install_disk}
+d-i partman-partitioning/default_label string gpt
+d-i partman-auto/method string regular
+# Three GPT partitions: BIOS boot, EFI system, and ext4 root physically last,
+# with no swap. Both firmware loaders fit, and a clone grows the last
+# partition with growpart.
+d-i partman-auto/expert_recipe string vm-gpt :: \
+    3 3 3 free \
+    $primary{ } \
+    $iflabel{ gpt } \
+    method{ biosgrub } . \
+    124 124 124 free \
+    $primary{ } \
+    $iflabel{ gpt } \
+    method{ efi } \
+    format{ } . \
+    4096 1000000000 -1 ext4 \
+    $primary{ } \
+    method{ format } \
+    format{ } \
+    use_filesystem{ } \
+    filesystem{ ext4 } \
+    mountpoint{ / } .
+# partman asks to return to the menu when no partition is swap; false continues.
+d-i partman-basicfilesystems/no_swap boolean false
+d-i partman-partitioning/confirm_write_new_label boolean true
+d-i partman/choose_partition select finish
+d-i partman/confirm boolean true
+d-i partman/confirm_nooverwrite boolean true
+d-i apt-setup/cdrom/set-first boolean false
+# Keep the installer base free of the standard task and Recommends. The
+# cloud reference lacks both; the shared VM policy adds what it needs.
+d-i base-installer/install-recommends boolean false
+d-i pkgsel/run_tasksel boolean false
+tasksel tasksel/first multiselect
+# Every package goes here, so late_command downloads nothing. A download that
+# stalls there hangs the install with no error on the screen.
+d-i pkgsel/include string openssh-server sudo python3 python3-apt qemu-guest-agent \
+    cloud-init cloud-guest-utils dosfstools grub-cloud-amd64 netplan.io systemd-resolved libnss-resolve
+d-i pkgsel/upgrade select none
+popularity-contest popularity-contest/participate boolean false
+# grub-installer would add grub-pc, for BIOS only. grub-cloud-amd64 installs
+# both loaders, but only when its flag file exists. So late_command creates
+# the flag and configures the package again.
+d-i grub-installer/skip boolean true
+# The netplan file is named 50-cloud-init.yaml so the seal's cloud-init clean
+# removes that name and the clone gets its network from cloud-init.
+d-i preseed/late_command string \
+    in-target sh -c 'echo "${build_user} ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/90-image-build'; \
+    in-target chmod 0440 /etc/sudoers.d/90-image-build; \
+    in-target systemctl enable qemu-guest-agent; \
+    in-target touch /etc/grub.d/enable_cloud; \
+    in-target dpkg-reconfigure --frontend=noninteractive grub-cloud-amd64; \
+    in-target sh -c '(echo "network:"; echo "  version: 2"; echo "  ethernets:"; echo "    build:"; echo "      match: {name: \"e*\"}"; echo "      dhcp4: true") > /etc/netplan/50-cloud-init.yaml'; \
+    in-target chmod 0600 /etc/netplan/50-cloud-init.yaml; \
+    in-target systemctl enable systemd-networkd; \
+    in-target dpkg --purge ifupdown; \
+    in-target ln -sf ../run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+d-i finish-install/reboot_in_progress note
