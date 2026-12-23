@@ -1,0 +1,18 @@
+# code: language=ansible
+---
+# Remove the subscription repositories from a Proxmox node. They answer 401
+# without a subscription, so no index refresh succeeds while they stay.
+- name: Remove the enterprise repositories
+  hosts: grp_servers_proxmox
+  become: true
+  gather_facts: false
+  vars:
+    ansible_user: "{{ bootstrap_user | mandatory }}"
+  tasks:
+    - name: Remove the enterprise repository files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/pve-enterprise.sources
+        - /etc/apt/sources.list.d/ceph.sources

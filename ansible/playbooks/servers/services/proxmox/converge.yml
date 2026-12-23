@@ -20,6 +20,15 @@
         that: pve_version_raw.stdout is match('pve-manager/9\\.')
         quiet: true
 
+    # deb822_repository needs this package before lae.proxmox adds the
+    # no-subscription repository.
+    - name: Install the deb822 prerequisite
+      ansible.builtin.apt:
+        name: python3-debian
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
     - name: Include lae.proxmox
       ansible.builtin.include_role:
         name: lae.proxmox

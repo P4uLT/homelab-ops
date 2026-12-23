@@ -12,6 +12,7 @@
   vars:
     apt_packages: [sudo]
     apt_upgrade: 'no'
+    apt_cache_valid_time: "{{ fleet_account_cache_valid_time }}"
 
 - name: Configure the fleet accounts
   ansible.builtin.import_role:
