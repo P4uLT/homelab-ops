@@ -64,9 +64,14 @@ without masking it. Omitted actions leave existing settings unchanged.
 ## Populations
 
 - **Image-derived workloads:** Terraform clones a Packer image and generates
-  a `grp_servers_immutable_<host>` leaf under `grp_servers_immutable`.
-  The image defines the OS baseline. Rebuild to change it instead of upgrading
-  the OS in place. Follow [Provision an LXC workload](../docs/runbooks/provision-pve-ct.md).
+  one leaf per workload under its system type group. Containers sit in
+  `grp_servers_immutable_lxc`, VMs in `grp_servers_immutable_vm`. A container
+  joins through its node. `community.proxmox.proxmox_pct_remote` reaches the
+  node over SSH with root rights through sudo and runs `pct exec` inside the
+  container, so the container needs no address of its own. The plugin can't
+  reach a VM. A VM keeps SSH and stores its address in the leaf's encrypted
+  variables. The image defines the OS baseline. Rebuild to change it instead
+  of upgrading the OS in place. Follow [Provision an LXC workload](../docs/runbooks/provision-pve-ct.md).
 - **Mutable servers:** `grp_servers_mutable` contains `grp_servers_lxc` and
   `grp_servers_proxmox`. Debian LXC hosts use `grp_servers_lxc_debian` for
   package policy. Proxmox nodes don't join that group.
@@ -91,9 +96,11 @@ within an inventory. Packer defines artifact inheritance across separate
 builder and server inventories, without Ansible group inheritance.
 
 Before system configuration, `playbooks/servers/system/workload_preflight.yml`
-requires an explicit, nonblank workload address and a regular image marker file.
-Store the address in the workload group's encrypted variables.
-Preflight validates file type only, without marker contents or image provenance.
+checks each workload. A VM needs an explicit, nonblank address, stored in the
+leaf's encrypted variables. A container needs a `proxmox_node` that exists in
+the inventory and a `proxmox_vmid`. The generated fragment carries both. Both
+need a regular image marker file. Preflight validates file type only, without
+marker contents or image provenance.
 
 Onboard a raw machine with `task ansible:onboard HOST=<node> IDENTITY=<raw>`.
 Convergence requires `HOST`, as in `task ansible:converge HOST=jarvis` or

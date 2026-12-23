@@ -8,8 +8,14 @@ all:
     grp_servers:
       children:
         # Terraform workloads carry their baseline in the image and remain
-        # outside the mutable population. Their root adds one leaf per workload.
+        # outside the mutable population. Their root adds one leaf per workload
+        # under the system type group.
         grp_servers_immutable:
+          children:
+            # Containers join through their node, without an address.
+            grp_servers_immutable_lxc:
+            # VMs answer over SSH, with their address in the leaf's secrets.
+            grp_servers_immutable_vm:
         # Hosts maintained through Ansible.
         grp_servers_mutable:
           children:

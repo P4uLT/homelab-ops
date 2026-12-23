@@ -55,8 +55,12 @@ follow [Bootstrap PVE access](bootstrap-pve-access.md).
    Use the fleet account with key-only sudo access.
 6. Set `ansible = true` on the catalogue entry when the guest joins the
    Ansible software layer. The root then writes the workload into the
-   generated fleet inventory, and Ansible reaches it as the `admin` account
-   with the `fleet_account` role.
+   generated fleet inventory under `grp_servers_immutable_vm`, in a leaf
+   named after the parent with hyphens replaced by underscores. Ansible
+   reaches the VM over SSH as the `admin` account with the `fleet_account`
+   role. The address is a secret: store it in the leaf's
+   `secrets.sops.yaml`. The connection plugin that reaches containers
+   through their node can't reach a VM.
 7. Set `pve_ssh_username` and load a dedicated key into `ssh-agent` when a
    workload references a managed download or `iso` content. Keep the private
    key out of tfvars.

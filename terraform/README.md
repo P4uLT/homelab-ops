@@ -36,9 +36,12 @@ OpenTofu roots and modules, grouped by provider and target.
 - `talos-lab/` (planned): discovery VMs only. Production Talos nodes use bare metal outside Terraform.
 
 A workload apply writes `ansible/inventory/servers/iac.tf.<node>.yml` with
-Ansible-managed workload names and IDs, without addresses. Git ignores that
-generated fragment: it lists your own guests. See [Ansible populations](../ansible/README.md#populations)
-for group membership. Store connection addresses in encrypted inventory.
+Ansible-managed workload names and IDs, without addresses. Containers join
+through their node: `community.proxmox.proxmox_pct_remote` reaches it over SSH
+with root rights through sudo and runs `pct exec`, and it can't reach a VM.
+A VM keeps SSH and stores its address in the leaf's encrypted variables. Git
+ignores that generated fragment: it lists your own guests. See
+[Ansible populations](../ansible/README.md#populations) for group membership.
 
 State uses OVH S3, except the OVH bootstrap's local state. Read the
 [state design](BACKEND.md) before a stateful run. Keep state out of git.
