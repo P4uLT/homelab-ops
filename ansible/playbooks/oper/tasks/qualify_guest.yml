@@ -1,0 +1,215 @@
+---
+# The node gives the host key and the address. Everything else goes through
+# SSH as the fleet account, so each check also proves the login and its sudo.
+# cloud-init can replace the host keys, so it ends before the key is read.
+- name: Check the first boot of the VM
+  when: qualify_kind == 'qemu'
+  block:
+    - name: Wait for cloud-init
+      ansible.builtin.command:
+        argv: [qm, guest, exec, "{{ qualify_id }}", --, cloud-init, status, --format, json]
+      delegate_to: "{{ image_qualify_host }}"
+      changed_when: false
+      register: qualify_cloud_init
+      until:
+        - qualify_cloud_init.rc | default(1) == 0
+        - qualify_status.status | default('') in ['done', 'error']
+      retries: 60
+      delay: 5
+      vars: &cloud_init
+        qualify_status: >-
+          {{ (qualify_cloud_init.stdout | from_json)['out-data'] | default('{}', true) | from_json }}
+
+    # PVE writes the old `user` key, and cloud-init reports it as degraded.
+    - name: Accept only the warning that PVE causes
+      ansible.builtin.assert:
+        that:
+          - qualify_status.status == 'done'
+          - qualify_status.errors | length == 0
+          - qualify_warnings.keys() | difference(['DEPRECATED']) | length == 0
+          - >-
+            qualify_warnings.DEPRECATED | default([])
+            | reject('search', "'user' of type string is deprecated") | list | length == 0
+        fail_msg: "cloud-init on guest {{ qualify_id }}: {{ qualify_status }}"
+        quiet: true
+      vars:
+        <<: *cloud_init
+        qualify_warnings: "{{ qualify_status.recoverable_errors | default({}) }}"
+
+- name: Wait for the host key
+  ansible.builtin.command:
+    cmd: "{{ qualify_exec }} {{ qualify_id }} -- cat /etc/ssh/ssh_host_ed25519_key.pub"
+  delegate_to: "{{ image_qualify_host }}"
+  changed_when: false
+  register: qualify_key
+  until: qualify_key.rc | default(1) == 0 and qualify_key.stdout is search('ssh-ed25519 ')
+  retries: 36
+  delay: 5
+  vars: &exec
+    qualify_exec: "{{ 'pct exec' if qualify_kind == 'lxc' else 'qm guest exec' }}"
+
+- name: Wait for the address
+  ansible.builtin.command:
+    cmd: "{{ qualify_exec }} {{ qualify_id }} -- ip -json -4 address show scope global"
+  delegate_to: "{{ image_qualify_host }}"
+  changed_when: false
+  register: qualify_net
+  until: qualify_net.rc | default(1) == 0 and qualify_net.stdout is search('local')
+  retries: 24
+  delay: 5
+  vars: *exec
+
+# The guest agent wraps the output in JSON. pct prints it unchanged.
+- name: Read the host key and the address
+  ansible.builtin.set_fact:
+    qualify_host_key: "{{ qualify_key_text | regex_search('ssh-ed25519 [A-Za-z0-9+/=]+') }}"
+    qualify_addresses: >-
+      {{ qualify_net_text | from_json
+         | rejectattr('ifname', 'match', '(docker|br-|veth)')
+         | map(attribute='addr_info') | flatten | map(attribute='local') | list }}
+  vars:
+    qualify_key_text: >-
+      {{ qualify_key.stdout if qualify_kind == 'lxc' else (qualify_key.stdout | from_json)['out-data'] }}
+    qualify_net_text: >-
+      {{ qualify_net.stdout if qualify_kind == 'lxc' else (qualify_net.stdout | from_json)['out-data'] }}
+
+- name: Require one address
+  ansible.builtin.assert:
+    that: qualify_addresses | length == 1
+    fail_msg: "Guest {{ qualify_id }} has {{ qualify_addresses | length }} global IPv4 addresses."
+    quiet: true
+
+- name: Trust only the host key the node read
+  ansible.builtin.copy:
+    content: "{{ qualify_addresses[0] }} {{ qualify_host_key }}\n"
+    dest: "{{ qualify_dir.path }}/known_hosts-{{ qualify_id }}"
+    mode: "0600"
+
+- name: Add the guest
+  ansible.builtin.add_host:
+    name: "qualify-{{ qualify_id }}"
+    ansible_connection: ssh
+    ansible_host: "{{ qualify_addresses[0] }}"
+    ansible_user: "{{ qualify_secrets.fleet_users[0].name }}"
+    ansible_ssh_args: "{{ qualify_ssh_options | join(' ') }}"
+  changed_when: false
+  no_log: true
+  vars: &ssh
+    qualify_ssh_options:
+      - -oControlMaster=no
+      - -oStrictHostKeyChecking=yes
+      - -oGlobalKnownHostsFile=/dev/null
+      - -oUserKnownHostsFile={{ qualify_dir.path }}/known_hosts-{{ qualify_id }}
+
+- name: Log in with the fleet key the image carries
+  ansible.builtin.wait_for_connection:
+    timeout: 120
+  delegate_to: "qualify-{{ qualify_id }}"
+
+- name: Log in to the VM with the key cloud-init received
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ssh', '-i', qualify_dir.path ~ '/key', '-oIdentitiesOnly=yes', '-oIdentityAgent=none', '-oBatchMode=yes']
+         + qualify_ssh_options
+         + [qualify_secrets.fleet_users[0].name ~ '@' ~ qualify_addresses[0], 'true'] }}
+  changed_when: false
+  no_log: true
+  when: qualify_kind == 'qemu'
+  vars: *ssh
+
+- name: Read the state of the guest
+  ansible.builtin.command:
+    argv: "{{ item.value }}"
+  delegate_to: "qualify-{{ qualify_id }}"
+  become: true
+  changed_when: false
+  loop: "{{ qualify_commands | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: qualify_state
+  vars:
+    qualify_commands:
+      record: [cat, /etc/image-build-info]
+      machine_id: [cat, /etc/machine-id]
+      os: [cat, /etc/os-release]
+      arch: [dpkg, --print-architecture]
+      root: [passwd, -S, root]
+      address: [ip, -json, "-4", address, show, scope, global]
+      names: [getent, hosts, deb.debian.org]
+
+- name: Name each value
+  ansible.builtin.set_fact:
+    qualify_seen: >-
+      {{ dict(qualify_state.results | map(attribute='item.key')
+              | zip(qualify_state.results | map(attribute='stdout'))) }}
+
+- name: Read the build record
+  ansible.builtin.set_fact:
+    image_build_record: "{{ qualify_seen.record | from_json }}"
+
+- name: Require a well-formed build record
+  ansible.builtin.include_tasks: tasks/assert_image_build_record.yml
+
+# The manifest holds no source image for a clone: its parent is a template ID.
+- name: Require the state the manifest promises
+  ansible.builtin.assert:
+    that:
+      - image_build_record.image == qualify_image.image_id
+      - image_build_record.version == qualify_image.version
+      - image_build_record.build_id == qualify_image.build_id
+      - >-
+        image_build_record.parent is match('^[0-9]+$') if qualify_image.builder == 'clone'
+        else image_build_record.parent == qualify_parent
+      - qualify_seen.os is search('(?m)^ID=' ~ qualify_image.os_id ~ '$')
+      - qualify_seen.os is search('(?m)^VERSION_ID="' ~ qualify_image.os_major ~ '"$')
+      - qualify_seen.arch == qualify_image.arch
+      - qualify_seen.machine_id is match('^[0-9a-f]{32}$')
+      - qualify_seen.root is match('^root L ')
+      - qualify_leases == [true]
+    fail_msg: "Guest {{ qualify_id }} doesn't match its manifest: {{ qualify_seen }}"
+    quiet: true
+  vars:
+    # Only a leased address carries the dynamic flag. A container's DHCP
+    # client doesn't name itself in the route, so the route can't prove it.
+    qualify_leases: >-
+      {{ qualify_seen.address | from_json
+         | rejectattr('ifname', 'match', '(docker|br-|veth)')
+         | map(attribute='addr_info') | flatten | map(attribute='dynamic', default=false) | list }}
+    qualify_parent: >-
+      {{ (qualify_node.archive_storage ~ ':vztmpl/' if qualify_kind == 'lxc' else '')
+         ~ qualify_image.source_image }}
+
+- name: Check Docker
+  when: qualify_image.image_id is search('-docker$')
+  block:
+    - name: Read the Docker tools
+      ansible.builtin.command:
+        argv: "{{ item }}"
+      delegate_to: "qualify-{{ qualify_id }}"
+      become: true
+      changed_when: false
+      loop:
+        - [docker, version, --format, "{{ '{{.Server.Version}}' }}"]
+        - [docker, info, --format, "{{ '{{.LoggingDriver}}' }}"]
+        - [docker, buildx, version]
+        - [docker, compose, version]
+      loop_control:
+        label: "{{ item[1] }}"
+      register: qualify_docker
+
+    - name: Require a Docker version and the journald driver
+      ansible.builtin.assert:
+        that:
+          - qualify_docker.results[0].stdout is match('^[0-9]+\\.[0-9]+')
+          - qualify_docker.results[1].stdout == 'journald'
+        fail_msg: "Guest {{ qualify_id }}: {{ qualify_docker.results | map(attribute='stdout') | list }}"
+        quiet: true
+
+- name: Report the guest
+  ansible.builtin.set_fact:
+    qualify_reports: >-
+      {{ qualify_reports + [{
+           'machine_id': qualify_seen.machine_id,
+           'host_key': qualify_host_key,
+           'docker': qualify_docker.results[0].stdout if qualify_image.image_id is search('-docker$') else '',
+         }] }}

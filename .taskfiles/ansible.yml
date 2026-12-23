@@ -38,6 +38,10 @@ tasks:
       - uv run ansible-playbook --syntax-check playbooks/oper/sops_canary_check.yml
       - uv run ansible-playbook --syntax-check playbooks/oper/image_check.yml
       - uv run ansible-playbook --syntax-check playbooks/oper/image_compare.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_release.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_upload.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_register.yml
+      - uv run ansible-playbook --syntax-check playbooks/oper/image_qualify.yml
       - uv run ansible-playbook --syntax-check playbooks/servers/services/proxmox/converge.yml
       - uv run ansible-playbook -i inventory/builders --syntax-check playbooks/image.yml
 

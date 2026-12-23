@@ -1,0 +1,53 @@
+---
+# The disk that check-image boots is the disk whose digest is recorded: the
+# hash is read before and after the check, and both must agree.
+- name: Hash the disk before the check
+  ansible.builtin.stat: &disk
+    path: "{{ image_qualify_root }}/packer/builds/qemu/{{ qualify_image.build_id }}/{{ qualify_image.artifact }}"
+    checksum_algorithm: sha256
+  register: qualify_disk_before
+
+- name: Require the disk
+  ansible.builtin.assert:
+    that: qualify_disk_before.stat.isreg | default(false)
+    fail_msg: "No disk {{ qualify_image.artifact }} under packer/builds/qemu/{{ qualify_image.build_id }}."
+    quiet: true
+
+# The check writes the two clone build records beside the disk, so the
+# comparison below can refuse a bootable disk that isn't this build's.
+- name: Name the records file of the check
+  ansible.builtin.set_fact:
+    qualify_records_file: "{{ qualify_disk_before.stat.path | dirname }}/check-records.json"
+
+- name: Boot and check two clones of the disk
+  ansible.builtin.command:
+    argv:
+      - task
+      - packer:check-image
+      - IMAGE={{ qualify_disk_before.stat.path }}
+      - RECORDS_FILE={{ qualify_records_file }}
+    chdir: "{{ image_qualify_root }}"
+  changed_when: false
+
+- name: Hash the disk after the check
+  ansible.builtin.stat: *disk
+  register: qualify_disk_after
+
+- name: Require the same disk after the check
+  ansible.builtin.assert:
+    that: qualify_disk_after.stat.checksum == qualify_disk_before.stat.checksum
+    fail_msg: The disk changed during its check.
+    quiet: true
+
+- name: Compare the build records of the two clones with the manifest
+  ansible.builtin.include_tasks: tasks/qualify_disk_record.yml
+
+- name: Remove the clone build records
+  ansible.builtin.file:
+    path: "{{ qualify_records_file }}"
+    state: absent
+
+- name: Record the disk digest
+  ansible.builtin.set_fact:
+    qualify_evidence:
+      sha256: "{{ qualify_disk_after.stat.checksum }}"

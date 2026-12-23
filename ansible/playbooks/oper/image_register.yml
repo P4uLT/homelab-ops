@@ -1,0 +1,778 @@
+# code: language=ansible
+---
+# The register step of the release chain. It reads one build manifest and
+# the qualification.json beside it, refuses a build that isn't qualified,
+# proves the artifact on the node, and merges the qualified artifact into
+# the registry. It writes only the registry file, and leaves it unchanged
+# on any refusal.
+#
+# The digest comes from the bytes, never from the qualification alone: a
+# qemu disk is hashed beside its build directory and again on the node
+# that holds its upload, an lxc archive on the node it will be imported
+# from. A clone or iso artifact is a template ID: the play checks its
+# range, that the registry gives it to no other version, and that the node
+# holds the ID as a template under the artifact name, because a template
+# keeps its ID for life.
+#
+# The play reads the manifest, the qualification, and the node files
+# itself. Task passes paths only, so no secret reaches a task argument or
+# a log.
+
+- name: Register a qualified image build
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    image_register_storage: ""
+    image_register_registry_file: ""
+
+  tasks:
+    - name: Require the root, the manifest, and the node
+      ansible.builtin.assert:
+        that:
+          - image_register_root | default("") | length > 0
+          - image_register_manifest | default("") | length > 0
+          - image_register_host | default("") | length > 0
+        fail_msg: >-
+          image_register_root must name the repository root,
+          image_register_manifest an absolute packer.json path, and
+          image_register_host the node that will hold the artifact.
+        quiet: true
+
+    - name: Set the registry path
+      ansible.builtin.set_fact:
+        image_register_registry_path: >-
+          {{ image_register_registry_file if image_register_registry_file | length > 0
+             else image_register_root ~ "/packer/images/registry.json" }}
+
+    - name: Stat the registry
+      ansible.builtin.stat:
+        path: "{{ image_register_registry_path }}"
+      register: image_register_registry_stat
+
+    - name: Require a readable registry
+      ansible.builtin.assert:
+        that:
+          - image_register_registry_stat.stat.exists
+          - image_register_registry_stat.stat.isreg
+        fail_msg: >-
+          The registry {{ image_register_registry_path }} is missing. The
+          registry is committed content; create it as {} or restore it.
+        quiet: true
+
+    - name: Read the registry
+      ansible.builtin.set_fact:
+        image_register_registry: >-
+          {{ lookup("file", image_register_registry_path) | from_json }}
+
+    - name: Stat the manifest
+      ansible.builtin.stat:
+        path: "{{ image_register_manifest }}"
+      register: image_register_manifest_stat
+
+    - name: Require a readable manifest
+      ansible.builtin.assert:
+        that:
+          - image_register_manifest_stat.stat.exists
+          - image_register_manifest_stat.stat.isreg
+        fail_msg: "The manifest {{ image_register_manifest }} is missing."
+        quiet: true
+
+    - name: Read the manifest
+      ansible.builtin.set_fact:
+        image_register_manifest_json: >-
+          {{ lookup("file", image_register_manifest) | from_json }}
+
+    - name: Require one build in the manifest
+      ansible.builtin.assert:
+        that:
+          - image_register_manifest_json is mapping
+          - image_register_manifest_json.builds | default([]) | length == 1
+        fail_msg: >-
+          The manifest {{ image_register_manifest }} must hold one JSON
+          object with exactly one build. Each build writes its own
+          packer.json.
+        quiet: true
+
+    - name: Parse the manifest facts
+      ansible.builtin.set_fact:
+        image_register_build: >-
+          {{ image_register_manifest_json.builds[0].custom_data | default({}) }}
+
+    - name: Read the identity from the manifest
+      ansible.builtin.set_fact:
+        image_register_image_id: "{{ image_register_build.image_id | default('') }}"
+        image_register_builder: "{{ image_register_build.builder | default('') }}"
+        image_register_version: "{{ image_register_build.version | default('') }}"
+        image_register_build_id: "{{ image_register_build.build_id | default('') }}"
+        image_register_artifact: "{{ image_register_build.artifact | default('') }}"
+        image_register_source_revision: "{{ image_register_build.source_revision | default('') }}"
+        image_register_arch: "{{ image_register_build.arch | default('') }}"
+
+    - name: Require the manifest identity and formats
+      ansible.builtin.assert:
+        that:
+          - image_register_image_id is match('^[a-z0-9][a-z0-9-]*$')
+          - image_register_builder in ['lxc', 'clone', 'iso', 'qemu']
+          - >-
+            image_register_version is
+            match('^20[0-9]{2}[.](0[1-9]|1[0-2])[.](0[1-9]|[12][0-9]|3[01])[.](0|[1-9][0-9]*)$')
+          - >-
+            image_register_build_id is
+            match('^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
+          - image_register_artifact | length > 0
+          - image_register_source_revision | length > 0
+        fail_msg: >-
+          The manifest facts are malformed: {{ image_register_build }}. A
+          manifest carries a safe image_id, a known builder, a CalVer
+          version, a build ID, an artifact name, and a source revision.
+        quiet: true
+
+    # The qualification sits beside the manifest, written by the qualify
+    # step. A build is registered only after it passes.
+    - name: Set the qualification path beside the manifest
+      ansible.builtin.set_fact:
+        image_register_qualification_path: >-
+          {{ image_register_manifest | regex_replace('/[^/]*$', '') }}/qualification.json
+
+    - name: Stat the qualification
+      ansible.builtin.stat:
+        path: "{{ image_register_qualification_path }}"
+      register: image_register_qualification_stat
+
+    - name: Refuse a build without a qualification
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification_stat.stat.exists
+          - image_register_qualification_stat.stat.isreg
+        fail_msg: >-
+          No qualification.json beside {{ image_register_manifest }}. Run
+          the qualify step first; a build is registered only after it
+          passes.
+        quiet: true
+
+    - name: Read the qualification
+      ansible.builtin.set_fact:
+        image_register_qualification: >-
+          {{ lookup("file", image_register_qualification_path) | from_json }}
+
+    - name: Require a qualification object
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification is mapping
+        fail_msg: >-
+          The qualification {{ image_register_qualification_path }} must
+          hold a JSON object.
+        quiet: true
+
+    - name: Refuse a failed result
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification.result | default("") == "pass"
+        fail_msg: >-
+          The qualification for {{ image_register_build_id }} reports
+          {{ image_register_qualification.result | default("missing") }},
+          not pass.
+        quiet: true
+
+    - name: Refuse a qualification of another build ID
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification.build_id | default("") == image_register_build_id
+        fail_msg: >-
+          The qualification names build
+          {{ image_register_qualification.build_id | default("none") }}, not
+          the manifest's {{ image_register_build_id }}.
+        quiet: true
+
+    # The receipt names the node the qualification ran on. Register refuses
+    # a receipt without a node, or one from another node: the artifact it
+    # proves must sit on the node this register publishes for.
+    - name: Refuse a qualification that doesn't name this node
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification.host | default("") | length > 0
+          - image_register_qualification.host == image_register_host
+        fail_msg: >-
+          The qualification names node
+          {{ image_register_qualification.host | default("none") }}, not the
+          {{ image_register_host }} this register was given. Qualify the
+          build on the node it will be registered for.
+        quiet: true
+      when: image_register_builder in ["lxc", "clone", "iso"]
+
+    # The registry only grows: a released version is never re-registered.
+    # This check needs no node, so it runs before any node contact.
+    - name: Refuse a version the registry already holds
+      ansible.builtin.assert:
+        that:
+          - (image_register_registry
+             .get(image_register_image_id, {})
+             .get(image_register_builder, {})
+             .get(image_register_version)) == none
+        fail_msg: >-
+          Version {{ image_register_version }} of {{ image_register_image_id }}
+          ({{ image_register_builder }}) is already in the registry. The
+          registry only grows: a released version is never re-registered.
+        quiet: true
+
+    # ------------------------------------------------------------------
+    # qemu: the disk stays local until an upload copies it to the node.
+    # The play hashes the build output and refuses a qualification that
+    # contradicts the bytes.
+    # ------------------------------------------------------------------
+
+    - name: Refuse a qemu build without its storage
+      ansible.builtin.assert:
+        that:
+          - image_register_storage | length > 0
+        fail_msg: >-
+          A qemu artifact needs the storage that holds it: name the node's
+          import storage the disk was uploaded to. The registry resolves a
+          qemu pin to that storage.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    - name: Set the qemu disk path
+      ansible.builtin.set_fact:
+        image_register_disk_path: >-
+          {{ image_register_root }}/packer/builds/qemu/{{ image_register_build_id }}/{{ image_register_artifact }}
+      when: image_register_builder == "qemu"
+
+    - name: Stat the qemu disk
+      ansible.builtin.stat:
+        path: "{{ image_register_disk_path }}"
+      register: image_register_disk_stat
+      when: image_register_builder == "qemu"
+
+    - name: Refuse a missing qemu disk
+      ansible.builtin.assert:
+        that:
+          - image_register_disk_stat.stat.exists
+          - image_register_disk_stat.stat.isreg
+        fail_msg: >-
+          The qemu disk {{ image_register_disk_path }} is missing. The
+          build output directory keeps it beside the manifest's build ID.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    - name: Hash the qemu disk
+      ansible.builtin.stat:
+        path: "{{ image_register_disk_path }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      register: image_register_disk_checksum
+      when: image_register_builder == "qemu"
+
+    - name: Refuse a qemu digest the qualification contradicts
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification.sha256 | default("") is match('^[0-9a-f]{64}$')
+          - image_register_qualification.sha256 | default("") == image_register_disk_checksum.stat.checksum
+        fail_msg: >-
+          The qualification digest for {{ image_register_build_id }} doesn't
+          match the disk: qualification
+          {{ image_register_qualification.sha256 | default("none") }}, disk
+          {{ image_register_disk_checksum.stat.checksum }}.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    # The upload receipt sits beside the qualification: it names the copy
+    # the upload placed on the node. Register refuses another node, another
+    # storage, another image or version, another volume, or a digest that
+    # differs from the qualified disk. The check reads files only; the node
+    # proof below reads the volume itself.
+    - name: Set the upload receipt path beside the qualification
+      ansible.builtin.set_fact:
+        image_register_upload_path: >-
+          {{ image_register_qualification_path | regex_replace('/[^/]*$', '')
+             }}/upload-receipt.json
+      when: image_register_builder == "qemu"
+
+    - name: Stat the upload receipt
+      ansible.builtin.stat:
+        path: "{{ image_register_upload_path }}"
+      register: image_register_upload_stat
+      when: image_register_builder == "qemu"
+
+    - name: Refuse a qemu build without its upload receipt
+      ansible.builtin.assert:
+        that:
+          - image_register_upload_stat.stat.exists
+          - image_register_upload_stat.stat.isreg
+        fail_msg: >-
+          No upload-receipt.json beside
+          {{ image_register_qualification_path }}. Run the upload step
+          first: it copies the disk to the node and writes the receipt this
+          register checks.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    - name: Read the upload receipt
+      ansible.builtin.set_fact:
+        image_register_upload: >-
+          {{ lookup("file", image_register_upload_path) | from_json }}
+      when: image_register_builder == "qemu"
+
+    - name: Require an upload receipt object
+      ansible.builtin.assert:
+        that:
+          - image_register_upload is mapping
+        fail_msg: >-
+          The upload receipt {{ image_register_upload_path }} must hold a
+          JSON object.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    - name: Refuse an upload for another node or storage
+      ansible.builtin.assert:
+        that:
+          - image_register_upload.host | default("") | length > 0
+          - image_register_upload.host == image_register_host
+          - image_register_upload.storage | default("") | length > 0
+          - image_register_upload.storage == image_register_storage
+        fail_msg: >-
+          The upload receipt names node
+          {{ image_register_upload.host | default("none") }} and storage
+          {{ image_register_upload.storage | default("none") }}, but this
+          register was given {{ image_register_host }} and
+          {{ image_register_storage }}. Upload the disk to the node and
+          storage this register names.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    - name: Refuse an upload digest that differs from the qualified disk
+      ansible.builtin.assert:
+        that:
+          - image_register_upload.sha256 | default("") is match('^[0-9a-f]{64}$')
+          - image_register_upload.sha256 == image_register_qualification.sha256 | default("")
+        fail_msg: >-
+          The upload receipt digest for the node's copy
+          ({{ image_register_upload.sha256 | default("none") }}) differs from
+          the qualified disk
+          ({{ image_register_qualification.sha256 | default("none") }}). The
+          bytes on the node aren't the bytes that passed.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    # The receipt must belong to this build: the upload writes the image,
+    # the version, and the volume it copied. A receipt for another build,
+    # or for a volume under another name, proves another copy.
+    - name: Refuse an upload receipt for another image or version
+      ansible.builtin.assert:
+        that:
+          - image_register_upload.image | default("") == image_register_image_id
+          - image_register_upload.version | default("") == image_register_version
+        fail_msg: >-
+          The upload receipt names image
+          {{ image_register_upload.image | default("none") }} version
+          {{ image_register_upload.version | default("none") }}, but the
+          manifest holds {{ image_register_image_id }}
+          {{ image_register_version }}. Upload the disk of this build.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    - name: Refuse an upload receipt for another volume
+      ansible.builtin.assert:
+        that:
+          - image_register_upload.volume | default("") == image_register_artifact
+        fail_msg: >-
+          The upload receipt names volume
+          {{ image_register_upload.volume | default("none") }}, but the
+          manifest's artifact is {{ image_register_artifact }}. The registry
+          publishes the artifact name; the node's copy must carry it.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    # ------------------------------------------------------------------
+    # The node login, shared by every builder: lxc proves its archive,
+    # clone and iso prove their template, and qemu proves its import
+    # volume on the node. The login comes from the private node file, by
+    # key or by SSH agent, the same way the release gate and the upload
+    # log in. No value of that file reaches a message or a log.
+    # ------------------------------------------------------------------
+
+    - name: Read the private node facts
+      ansible.builtin.set_fact:
+        image_register_private_text: >-
+          {{ lookup("file", image_register_root ~ "/packer/hosts/"
+                    ~ image_register_host ~ ".local.pkrvars.hcl") }}
+      no_log: true
+
+    - name: Parse the SSH facts from the private node file
+      ansible.builtin.set_fact:
+        image_register_ssh_host: >-
+          {{ (image_register_private_text
+              | regex_findall('(?m)^pve_ssh_host\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_register_ssh_user: >-
+          {{ (image_register_private_text
+              | regex_findall('(?m)^pve_ssh_user\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_register_ssh_key_path: >-
+          {{ (image_register_private_text
+              | regex_findall('(?m)^pve_ssh_key_path\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_register_ssh_agent_auth: >-
+          {{ (image_register_private_text
+              | regex_findall('(?m)^pve_ssh_agent_auth\s*=\s*(true|false)')
+              + [""])[0] }}
+
+    - name: Require the node address and user
+      ansible.builtin.assert:
+        that:
+          - image_register_ssh_host | length > 0
+          - image_register_ssh_user | length > 0
+        fail_msg: >-
+          The node file hosts/{{ image_register_host }}.local.pkrvars.hcl
+          doesn't set pve_ssh_host or pve_ssh_user.
+        quiet: true
+
+    # A password-only file doesn't establish the play's login, and no value
+    # of the private file reaches a message or a log.
+    - name: Require a key or an agent for the node login
+      ansible.builtin.assert:
+        that:
+          - image_register_ssh_key_path | length > 0
+            or image_register_ssh_agent_auth == "true"
+        fail_msg: >-
+          The node file hosts/{{ image_register_host }}.local.pkrvars.hcl
+          sets neither pve_ssh_key_path nor pve_ssh_agent_auth. Register
+          logs in by key or by SSH agent; a password-only file doesn't
+          establish that login.
+        quiet: true
+
+    - name: Add the PVE node to the play with its key
+      ansible.builtin.add_host:
+        name: "{{ image_register_host }}"
+        ansible_host: "{{ image_register_ssh_host }}"
+        ansible_user: "{{ image_register_ssh_user }}"
+        ansible_private_key_file: "{{ image_register_ssh_key_path }}"
+        ansible_connection: ssh
+      when: image_register_ssh_key_path | length > 0
+
+    - name: Add the PVE node to the play with the SSH agent
+      ansible.builtin.add_host:
+        name: "{{ image_register_host }}"
+        ansible_host: "{{ image_register_ssh_host }}"
+        ansible_user: "{{ image_register_ssh_user }}"
+        ansible_connection: ssh
+      when: image_register_ssh_key_path | length == 0
+
+    # ------------------------------------------------------------------
+    # lxc: the archive lives on the node. The play hashes it there.
+    # ------------------------------------------------------------------
+
+    - name: Read the public node facts
+      ansible.builtin.set_fact:
+        image_register_node_text: >-
+          {{ lookup("file", image_register_root ~ "/packer/hosts/"
+                    ~ image_register_host ~ ".pkrvars.hcl") }}
+      when: image_register_builder == "lxc"
+
+    - name: Parse the archive facts from the public node file
+      ansible.builtin.set_fact:
+        image_register_archive_storage: >-
+          {{ (image_register_node_text
+              | regex_findall('(?m)^archive_storage\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+        image_register_archive_dir: >-
+          {{ (image_register_node_text
+              | regex_findall('(?m)^archive_dir\s*=\s*"([^"]*)"')
+              + [""])[0] }}
+      when: image_register_builder == "lxc"
+
+    - name: Require the archive facts
+      ansible.builtin.assert:
+        that:
+          - image_register_archive_storage | length > 0
+          - image_register_archive_dir | length > 0
+        fail_msg: >-
+          The node file hosts/{{ image_register_host }}.pkrvars.hcl doesn't
+          set archive_storage or archive_dir.
+        quiet: true
+      when: image_register_builder == "lxc"
+
+    - name: Compute the archive name
+      ansible.builtin.set_fact:
+        image_register_archive_name: >-
+          homelab-{{ image_register_image_id }}-lxc_{{ image_register_version }}_{{ image_register_arch }}.tar.zst
+      when: image_register_builder == "lxc"
+
+    - name: Stat the archive on the node
+      ansible.builtin.stat:
+        path: "{{ image_register_archive_dir }}/{{ image_register_archive_name }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      delegate_to: "{{ image_register_host }}"
+      register: image_register_archive_stat
+      when: image_register_builder == "lxc"
+
+    - name: Require the archive on the node
+      ansible.builtin.assert:
+        that:
+          - image_register_archive_stat.stat.exists
+          - image_register_archive_stat.stat.isreg
+        fail_msg: >-
+          The archive {{ image_register_archive_name }} doesn't exist on
+          {{ image_register_host }}.
+        quiet: true
+      when: image_register_builder == "lxc"
+
+    - name: Refuse an lxc digest the qualification contradicts
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification.sha256 | default("") is match('^[0-9a-f]{64}$')
+          - image_register_qualification.sha256 | default("") == image_register_archive_stat.stat.checksum | default("")
+        fail_msg: >-
+          The qualification digest for {{ image_register_build_id }} doesn't
+          match the archive on {{ image_register_host }}: qualification
+          {{ image_register_qualification.sha256 | default("none") }},
+          archive {{ image_register_archive_stat.stat.checksum | default("none") }}.
+        quiet: true
+      when: image_register_builder == "lxc"
+
+    # ------------------------------------------------------------------
+    # clone and iso: the artifact is a template ID. It must sit in the
+    # template range and the registry must give it to no other version.
+    # ------------------------------------------------------------------
+
+    - name: Refuse a clone or iso build without a valid template ID
+      ansible.builtin.assert:
+        that:
+          - image_register_qualification.template_id is defined
+          - (image_register_qualification.template_id | string) is match('^[0-9]+$')
+          - image_register_qualification.template_id | int >= 9000
+          - image_register_qualification.template_id | int <= 9099
+        fail_msg: >-
+          The qualification for {{ image_register_build_id }} must name a
+          template ID in 9000 to 9099: the range the clone and iso builds
+          own.
+        quiet: true
+      when: image_register_builder in ["clone", "iso"]
+
+    # The flatten mirrors the release gate: pairs, then version entries,
+    # then artifacts, each carrying its image_id|builder|version triple.
+    - name: List the image and builder pairs in the registry
+      ansible.builtin.set_fact:
+        image_register_pairs: >-
+          {{ (image_register_pairs | default([])) + (
+               image_register_registry[image_register_item] | dict2items
+               | map(attribute="key") | list
+               | map("regex_replace", "^(.*)$", image_register_item ~ "|\1")
+               | list) }}
+      loop: "{{ image_register_registry.keys() | list }}"
+      loop_control:
+        loop_var: image_register_item
+      when: image_register_builder in ["clone", "iso"]
+
+    - name: Read every version entry per image and builder
+      ansible.builtin.set_fact:
+        image_register_entries: >-
+          {{ (image_register_entries | default([])) + (
+               image_register_registry
+               [image_register_pair.split("|")[0]]
+               [image_register_pair.split("|")[1]]
+               | dict2items
+               | map("combine", {
+                   "image_id": image_register_pair.split("|")[0],
+                   "builder": image_register_pair.split("|")[1],
+                 })
+               | list) }}
+      loop: "{{ image_register_pairs | default([]) }}"
+      loop_control:
+        loop_var: image_register_pair
+      when: image_register_builder in ["clone", "iso"]
+
+    - name: List every artifact the registry holds
+      ansible.builtin.set_fact:
+        image_register_artifacts: >-
+          {{ (image_register_artifacts | default([])) + (
+               image_register_entry.value.artifacts | default({}) | dict2items
+               | map(attribute="value")
+               | map("combine", {
+                   "image_id": image_register_entry.image_id,
+                   "builder": image_register_entry.builder,
+                   "version": image_register_entry.key,
+                   "triple": image_register_entry.image_id ~ "|"
+                             ~ image_register_entry.builder ~ "|"
+                             ~ image_register_entry.key,
+                 })
+               | list) }}
+      loop: "{{ image_register_entries | default([]) }}"
+      loop_control:
+        loop_var: image_register_entry
+      when: image_register_builder in ["clone", "iso"]
+
+    - name: Refuse a template ID the registry gives to another version
+      ansible.builtin.assert:
+        that:
+          - image_register_id_conflicts | length == 0
+        fail_msg: >-
+          Template ID {{ image_register_qualification.template_id }} is
+          registered for {{ image_register_id_conflicts | join(", ") }}. A
+          template keeps its ID for life; the qualified build takes a free
+          ID in 9000 to 9099.
+        quiet: true
+      vars:
+        image_register_id_conflicts: >-
+          {{ image_register_artifacts | default([])
+             | selectattr("template_id", "defined")
+             | selectattr("template_id", "eq", image_register_qualification.template_id | int)
+             | map(attribute="triple") | list }}
+      when: image_register_builder in ["clone", "iso"]
+
+    # ------------------------------------------------------------------
+    # clone and iso: the node proves the template. The qualification names
+    # a template ID; the node must hold that ID as a template under the
+    # artifact name. A stale or foreign template on the right ID must not
+    # reach the registry.
+    # ------------------------------------------------------------------
+
+    - name: Read the template config on the node
+      ansible.builtin.command:
+        argv: [qm, config, "{{ image_register_qualification.template_id | int }}"]
+      delegate_to: "{{ image_register_host }}"
+      changed_when: false
+      failed_when: false
+      register: image_register_template_config
+      when: image_register_builder in ["clone", "iso"]
+
+    - name: Require the template on the node
+      ansible.builtin.assert:
+        that:
+          - image_register_template_config.rc == 0
+        fail_msg: >-
+          Template {{ image_register_qualification.template_id }} doesn't
+          exist on {{ image_register_host }}. The qualification names it,
+          but the node doesn't hold it: the registry would publish an ID
+          that answers nothing.
+        quiet: true
+      when: image_register_builder in ["clone", "iso"]
+
+    - name: Refuse a registered template that isn't a template
+      ansible.builtin.assert:
+        that:
+          - image_register_template_config.stdout is search('(?m)^template:\s*1\s*$')
+        fail_msg: >-
+          Template {{ image_register_qualification.template_id }} on
+          {{ image_register_host }} isn't a template: its config carries no
+          "template: 1". The clone or iso build must convert it first.
+        quiet: true
+      when: image_register_builder in ["clone", "iso"]
+
+    - name: Parse the template name
+      ansible.builtin.set_fact:
+        image_register_template_name: >-
+          {{ (image_register_template_config.stdout
+              | regex_findall('(?m)^name:\s*(\S+)') + [""])[0] }}
+      when: image_register_builder in ["clone", "iso"]
+
+    - name: Refuse a template under another name
+      ansible.builtin.assert:
+        that:
+          - image_register_template_name == image_register_artifact
+        fail_msg: >-
+          Template {{ image_register_qualification.template_id }} on
+          {{ image_register_host }} is named
+          {{ image_register_template_name | default("none") }}, not the
+          manifest's {{ image_register_artifact }}.
+        quiet: true
+      when: image_register_builder in ["clone", "iso"]
+
+    # ------------------------------------------------------------------
+    # qemu: the node proves the import volume. The receipt alone can't
+    # detect a deletion or a replacement after the upload: the volume must
+    # still exist in the named storage, with the qualified digest.
+    # ------------------------------------------------------------------
+
+    - name: Resolve the import volume on the node
+      ansible.builtin.command:
+        argv: [pvesm, path, "{{ image_register_storage }}:import/{{ image_register_artifact }}"]
+      delegate_to: "{{ image_register_host }}"
+      changed_when: false
+      register: image_register_volume_path
+      when: image_register_builder == "qemu"
+
+    - name: Stat the import volume on the node
+      ansible.builtin.stat:
+        path: "{{ image_register_volume_path.stdout | trim }}"
+        get_checksum: true
+        checksum_algorithm: sha256
+      delegate_to: "{{ image_register_host }}"
+      register: image_register_volume_stat
+      when: image_register_builder == "qemu"
+
+    - name: Require the import volume on the node
+      ansible.builtin.assert:
+        that:
+          - image_register_volume_stat.stat.exists
+          - image_register_volume_stat.stat.isreg
+        fail_msg: >-
+          The import volume {{ image_register_storage }}:import/{{
+          image_register_artifact }} doesn't exist on {{ image_register_host }}.
+          The upload receipt names it, but the node doesn't hold it.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    - name: Refuse a volume digest that differs from the qualified disk
+      ansible.builtin.assert:
+        that:
+          - image_register_volume_stat.stat.checksum == image_register_qualification.sha256
+        fail_msg: >-
+          The import volume {{ image_register_storage }}:import/{{
+          image_register_artifact }} on {{ image_register_host }} holds
+          {{ image_register_volume_stat.stat.checksum }}, not the qualified
+          digest {{ image_register_qualification.sha256 }}. The bytes on the
+          node aren't the bytes that passed.
+        quiet: true
+      when: image_register_builder == "qemu"
+
+    # ------------------------------------------------------------------
+    # The write. Every refusal above runs first, so a refused build never
+    # touches the registry file.
+    # ------------------------------------------------------------------
+
+    - name: Set the artifact entry for this node
+      ansible.builtin.set_fact:
+        image_register_artifact_entry: >-
+          {{ {"template_id": image_register_qualification.template_id | int}
+             if image_register_builder in ["clone", "iso"]
+             else ({"storage": image_register_archive_storage,
+                    "file_name": image_register_archive_name,
+                    "sha256": image_register_archive_stat.stat.checksum}
+                   if image_register_builder == "lxc"
+                   else {"storage": image_register_storage,
+                         "file_name": image_register_artifact,
+                         "sha256": image_register_disk_checksum.stat.checksum}) }}
+
+    # A whole-value template: a dict key built by Jinja, not templated by
+    # YAML, so the node name lands as the key itself.
+    - name: Set the registry entry
+      ansible.builtin.set_fact:
+        image_register_entry: >-
+          {{ {"build_id": image_register_build_id,
+              "source_revision": image_register_source_revision,
+              "artifacts": {image_register_host: image_register_artifact_entry}} }}
+
+    - name: Merge the entry into the registry
+      ansible.builtin.set_fact:
+        image_register_merged: >-
+          {{ image_register_registry | combine(image_register_update, recursive=true) }}
+      vars:
+        image_register_update: >-
+          {{ {image_register_image_id: {image_register_builder: {image_register_version: image_register_entry}}} }}
+
+    - name: Write the registry
+      ansible.builtin.copy:
+        content: "{{ image_register_merged | to_nice_json }}\n"
+        dest: "{{ image_register_registry_path }}"
+        mode: "0644"
+
+    - name: Report the registered build
+      ansible.builtin.debug:
+        msg: >-
+          Registered {{ image_register_image_id }} {{ image_register_builder }}
+          {{ image_register_version }} ({{ image_register_build_id }}) for
+          {{ image_register_host }} in {{ image_register_registry_path }}.

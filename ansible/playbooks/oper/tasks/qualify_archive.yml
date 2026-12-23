@@ -1,0 +1,52 @@
+---
+# A booted guest creates its own identity, so only the archive itself shows
+# what the build left inside.
+- name: Hash the archive
+  ansible.builtin.stat:
+    path: "{{ qualify_node.archive_dir }}/{{ qualify_image.artifact }}"
+    checksum_algorithm: sha256
+  delegate_to: "{{ image_qualify_host }}"
+  register: qualify_archive
+
+- name: Require the archive
+  ansible.builtin.assert:
+    that: qualify_archive.stat.isreg | default(false)
+    fail_msg: "{{ image_qualify_host }} holds no archive {{ qualify_image.artifact }}."
+    quiet: true
+
+- name: List the files of the archive
+  ansible.builtin.command:
+    argv: [tar, --zstd, -tf, "{{ qualify_archive.stat.path }}"]
+  delegate_to: "{{ image_qualify_host }}"
+  changed_when: false
+  register: qualify_files
+
+- name: Read the machine ID of the archive
+  ansible.builtin.command:
+    argv: [tar, --zstd, -xOf, "{{ qualify_archive.stat.path }}", ./etc/machine-id]
+  delegate_to: "{{ image_qualify_host }}"
+  changed_when: false
+  register: qualify_sealed_id
+
+- name: Refuse an archive with an identity, a key, or a build leftover
+  ansible.builtin.assert:
+    that:
+      - qualify_sealed_id.stdout | length == 0
+      - qualify_found | length == 0
+    fail_msg: "The archive holds a machine ID, or one of: {{ qualify_found | join(', ') }}"
+    quiet: true
+  vars:
+    qualify_found: >-
+      {{ qualify_files.stdout_lines | select('search', qualify_unwanted) | reject('match', qualify_accepted) | list }}
+    qualify_unwanted: >-
+      (^|/)etc/ssh/ssh_host_|/id_(rsa|ecdsa|ed25519|dsa)$|(^|/)root/\.ssh/.|/\.ansible/|(^|/)tmp/(ansible|packer)|(^|/)var/lib/apt/lists/[^/]+_
+    # Every module run recreates ./root/.ansible/ and ./root/.ansible/tmp/,
+    # the sealing ones included. A file or a directory below them is still
+    # a leftover.
+    qualify_accepted: >-
+      ^\./root/\.ansible/(tmp/)?$
+
+- name: Record the archive digest
+  ansible.builtin.set_fact:
+    qualify_artifact:
+      sha256: "{{ qualify_archive.stat.checksum }}"
