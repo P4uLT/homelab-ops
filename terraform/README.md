@@ -46,7 +46,8 @@ State uses OVH S3, except the OVH bootstrap's local state. Read the
 ## Root rules
 
 Group resources by provider, failure scope, and apply cadence, rather than type.
-Give a new PVE server a root named after it. Restrict `bootstrap/ovh/` to the
+Give a new PVE server a root named after it, and its own
+[range of guest IDs](../docs/pve-guest-ids.md). Restrict `bootstrap/ovh/` to the
 state backend.
 
 - Use `variables.tf` for root-wide inputs. Split larger contracts into

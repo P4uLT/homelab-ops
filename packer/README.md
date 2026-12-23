@@ -179,9 +179,10 @@ comes from the registry. Storage comes from the public
 `hosts/<node>.pkrvars.hcl` file.
 Changing a parent doesn't change the child product identity.
 
-Workload VMs stay at or below 8999. Templates take 9000 to 9099, so the
-clone and ISO builds take their IDs from that range: the build guest
-becomes the template. LXC build guests and test clones take 9900 to 9999.
+[Proxmox VE guest IDs](../docs/pve-guest-ids.md) lists every range. The
+clone and ISO builds take their IDs from the template range, 9000 to 9099:
+the build guest becomes the template. LXC build guests and test clones take
+9900 to 9999.
 The ISO recipe keeps VM id 9006: 9000 is the clone parent, 9001-9005 are
 spent, and 9005 is the clone build slot. The ISO build disk and its
 Cloud-Init drive land on the node's `local-lvm` storage, the template

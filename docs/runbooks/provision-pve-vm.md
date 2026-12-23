@@ -46,7 +46,8 @@ follow [Bootstrap PVE access](bootstrap-pve-access.md).
    workload root checks the filename, not the file's checksum. A managed
    download verifies its own `sha256` pin when it arrives.
 4. Add the workload to `vm_workloads` and reference the catalogue label in
-   `image`. Choose an unused VM ID. Keep the workload map key stable after
+   `image`. Choose an unused ID in the range that fits the guest: see
+   [Proxmox VE guest IDs](../pve-guest-ids.md). Keep the workload map key stable after
    creation. Check that the target disk and firmware datastores and network
    bridge exist.
 5. Give a cloud-init image an `initialization` block: a username, SSH public
