@@ -111,6 +111,30 @@ run "unmanaged_id_is_rejected" {
   expect_failures = [var.id]
 }
 
+run "template_id_below_the_range_is_rejected" {
+  command = plan
+  variables {
+    template = true
+    id       = 8999
+  }
+  expect_failures = [var.id]
+}
+
+run "template_id_above_the_range_is_rejected" {
+  command = plan
+  variables {
+    template = true
+    id       = 9100
+  }
+  expect_failures = [var.id]
+}
+
+run "workload_id_in_the_template_range_is_rejected" {
+  command = plan
+  variables { id = 9000 }
+  expect_failures = [var.id]
+}
+
 run "zero_cpu_is_rejected" {
   command = plan
   variables { cpu = { cores = 0 } }
@@ -168,6 +192,20 @@ run "invalid_boot_disk_interface_is_rejected" {
   command = plan
   variables { disk = { interface = "scsi31" } }
   expect_failures = [var.disk]
+}
+
+run "boot_disk_cannot_use_the_reserved_cloud_init_slot" {
+  command = plan
+  variables { disk = { interface = "scsi30" } }
+  expect_failures = [var.disk]
+}
+
+run "additional_disk_cannot_use_the_reserved_cloud_init_slot" {
+  command = plan
+  variables {
+    additional_disks = [{ interface = "scsi30", size = 32 }]
+  }
+  expect_failures = [var.additional_disks]
 }
 
 run "additional_disk_cannot_use_two_image_sources" {

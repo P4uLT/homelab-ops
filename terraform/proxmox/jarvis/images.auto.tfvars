@@ -14,3 +14,14 @@
 #   }
 # }
 image_pins = {}
+
+# The source templates live beside the pins. Each entry names a template ID
+# in 9000 to 9099 and a pin label; the pin and its registry entry must both
+# exist before the template resolves, so the entry stays empty until the
+# first qemu build is registered. Example:
+# vm_templates = {
+#   debian-13-source = { id = 9000, image = "debian-13-source" }
+# }
+# The cloud-init account of the template drives lives in the git-ignored
+# jarvis.local.auto.tfvars. See vm_template_initialization there.
+vm_templates = {}

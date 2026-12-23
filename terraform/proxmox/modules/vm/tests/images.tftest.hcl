@@ -11,7 +11,7 @@ variables {
     cloud_init = true
   }
   initialization = {
-    username = "admin"
+    username = "mockadmin"
     ssh_keys = ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
   }
 }
@@ -42,7 +42,7 @@ run "template_uses_the_same_vm_resource" {
   }
   assert {
     condition = (
-      proxmox_virtual_environment_vm.this.initialization[0].user_account[0].username == "admin" &&
+      proxmox_virtual_environment_vm.this.initialization[0].user_account[0].username == "mockadmin" &&
       nonsensitive(proxmox_virtual_environment_vm.this.initialization[0].user_account[0].keys) == tolist(var.initialization.ssh_keys) &&
       try(length(nonsensitive(proxmox_virtual_environment_vm.this.initialization[0].user_account[0].password)), 0) == 0 &&
       proxmox_virtual_environment_vm.this.initialization[0].ip_config[0].ipv4[0].address == "dhcp" &&
@@ -90,7 +90,7 @@ run "static_network_settings_are_preserved" {
   command = plan
   variables {
     initialization = {
-      username = "admin"
+      username = "mockadmin"
       ssh_keys = ["ssh-ed25519 AAAA"]
       ipv4 = {
         address = "${join(".", [192, 0, 2, 10])}/24"
@@ -163,19 +163,19 @@ run "root_account_is_rejected" {
 
 run "empty_keys_are_rejected" {
   command = plan
-  variables { initialization = { username = "admin", ssh_keys = [] } }
+  variables { initialization = { username = "mockadmin", ssh_keys = [] } }
   expect_failures = [var.initialization]
 }
 
 run "malformed_key_is_rejected" {
   command = plan
-  variables { initialization = { username = "admin", ssh_keys = ["not-a-key"] } }
+  variables { initialization = { username = "mockadmin", ssh_keys = ["not-a-key"] } }
   expect_failures = [var.initialization]
 }
 
 run "multiline_key_is_rejected" {
   command = plan
-  variables { initialization = { username = "admin", ssh_keys = ["ssh-ed25519 AAAA\nssh-ed25519 AAAA"] } }
+  variables { initialization = { username = "mockadmin", ssh_keys = ["ssh-ed25519 AAAA\nssh-ed25519 AAAA"] } }
   expect_failures = [var.initialization]
 }
 
@@ -183,7 +183,7 @@ run "dhcp_gateway_is_rejected" {
   command = plan
   variables {
     initialization = {
-      username = "admin"
+      username = "mockadmin"
       ssh_keys = ["ssh-ed25519 AAAA"]
       ipv4     = { address = "dhcp", gateway = "invalid" }
     }
@@ -195,12 +195,59 @@ run "invalid_static_network_is_rejected" {
   command = plan
   variables {
     initialization = {
-      username = "admin"
+      username = "mockadmin"
       ssh_keys = ["ssh-ed25519 AAAA"]
       ipv4     = { address = "not-a-network" }
     }
   }
   expect_failures = [var.initialization]
+}
+
+run "a_source_template_is_stopped_with_agent_and_cloud_init" {
+  command = plan
+  variables {
+    template = true
+    id       = 9000
+    name     = "debian-13-source"
+    image = {
+      file_id    = "local:import/fixture-qemu-2026.12.23.0.qcow2"
+      cloud_init = true
+    }
+  }
+  assert {
+    condition = (
+      proxmox_virtual_environment_vm.this.template &&
+      !proxmox_virtual_environment_vm.this.started &&
+      proxmox_virtual_environment_vm.this.agent[0].enabled &&
+      length(proxmox_virtual_environment_vm.this.initialization) == 1 &&
+      proxmox_virtual_environment_vm.this.initialization[0].interface == "scsi30" &&
+      length(proxmox_virtual_environment_vm.this.clone) == 0 &&
+      proxmox_virtual_environment_vm.this.disk[0].import_from == var.image.file_id &&
+      proxmox_virtual_environment_vm.this.disk[0].interface == "scsi0"
+    )
+    error_message = "A source template is stopped, carries the guest agent, keeps its cloud-init drive on scsi30, and imports its disk on scsi0."
+  }
+}
+
+run "a_source_template_disk_takes_the_workload_minimum" {
+  command = plan
+  variables {
+    template = true
+    id       = 9000
+    image = {
+      file_id    = "local:import/fixture-qemu-2026.12.23.0.qcow2"
+      cloud_init = true
+    }
+    disk = { size = 32 }
+  }
+  assert {
+    condition = (
+      proxmox_virtual_environment_vm.this.disk[0].size == 32 &&
+      proxmox_virtual_environment_vm.this.disk[0].interface == "scsi0" &&
+      proxmox_virtual_environment_vm.this.disk[0].import_from == var.image.file_id
+    )
+    error_message = "The source template keeps the imported disk on scsi0 at the workload minimum size."
+  }
 }
 
 run "create_a_disposable_workload" {
