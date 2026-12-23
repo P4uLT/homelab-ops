@@ -7,6 +7,7 @@
 - [SSH key and host-key practices](ssh.md): key allocation and rotation.
 - [OVH object storage conventions](object-storage.md): bucket classes and access boundaries.
 - [OVH least privilege](ovh-least-privilege.md): bootstrap credentials and scoped alternatives.
+- [Where workload data lives](workload-data.md): choose storage by kind of data so a replacement keeps it.
 
 ## Runbooks
 

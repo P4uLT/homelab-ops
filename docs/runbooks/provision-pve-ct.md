@@ -31,23 +31,28 @@ The root sets `insecure = true` for PVE's self-signed certificate.
 
 ## Apply the first container
 
-Get owner approval before either command:
+Get owner approval before planning:
 
 ```sh
 task tf:proxmox-jarvis-plan
+```
+
+Expect one container to add and no unrelated infrastructure change. The
+example uses the Docker image. After separate approval, apply:
+
+```sh
 task tf:proxmox-jarvis-apply -- -auto-approve
 ```
 
-Expect one container to add. The apply clones the configured `template`,
-starts it, and saves state to the bucket. This example uses the Docker image.
-Check locking and image initialization:
+The apply clones the configured image, starts the container, and saves
+state to the bucket. Check locking and image initialization:
 
 - The apply takes the state lock with `use_lockfile`. OVH S3 supports conditional writes.
   If lock acquisition stalls, check for an active writer or a stale lock.
   Don't disable locking to bypass the failure. Get owner approval before clearing a confirmed stale lock.
 - `image_finalize` requires an empty `/etc/machine-id` and no SSH host keys or
   apt lists in the sealed archive. At first boot, verify fresh machine IDs
-  and host keys through [image qualification](build-base-image.md#6-qualify-the-candidate-archive).
+  and host keys through [image qualification](build-base-image.md#the-lxc-checks).
 
 ## Check the container
 
@@ -147,12 +152,8 @@ Clones join `grp_servers_immutable`, outside the mutable Debian LXC branch.
 Mutable system plays don't target them. Service groups remain independent.
 The required marker path is `/etc/image-build-info`.
 
-**Without SSH.** Use node access for containers without usable keys:
-
-```sh
-pct enter <ct_id>
-pct exec <ct_id> -- journalctl -u <unit>
-```
+**Without SSH.** Use the node console commands above to enter the
+container or read its service logs.
 
 See [the Ansible shell](../../ansible/README.md) for workload policy and
 [Add a Proxmox VE node](onboard-pve.md) for PVE inventory.
@@ -177,38 +178,36 @@ Replace existing unitless sizes with values that match the volume size.
 Don't append `G` to a byte count.
 Review the plan for replacement before applying a size change, with owner approval.
 `backup = true` includes the volume in PVE backups. It doesn't create a backup.
+The volume belongs to the container. A plan that replaces the container takes
+the volume with it. [Change a workload's image version](change-workload-image-version.md)
+covers the data steps.
 
 ## Destroy
 
 Get owner approval before changing protection or deleting the workload.
 
-If protection is enabled, complete these steps first:
-
-1. Disable protection.
-2. Apply the protection change.
-
-With protection disabled, complete the deletion:
-
-1. Delete the workload's entry from `lxc_workloads` in the local tfvars.
-2. Save a plan with `task tf:proxmox-jarvis-plan -- -out=delete.tfplan`.
-3. Review the resource and disk deletions.
-4. Apply the approved plan with `task tf:proxmox-jarvis-apply -- delete.tfplan`.
+Removing a guarded container follows the same procedure as a VM. See
+[Workload deletion protection](../../terraform/README.md#workload-deletion-protection)
+and target `module.workload["<entry>"]`. Keep the entry until the approved
+destroy succeeds, then remove it from `lxc_workloads`.
 
 The state defines resource ownership. A `terraform` tag alone doesn't import or delete a container.
 
 Don't use a root-wide destroy to remove one container.
 The root also manages optional VM workloads and downloaded VM images.
 VM deletion guards block a root-wide destroy by default.
-See [Workload deletion protection](../../terraform/README.md#workload-deletion-protection).
 Removing a workload leaves its source image in place.
 Removing a `vm_images` entry that pins a download URL deletes that downloaded image from Proxmox.
 
 ## Select a newer image
 
-1. Rebuild the image with a new build number.
-2. Change the workload's `template` in the git-ignored tfvars.
-3. Review the replacement and disk deletions.
-4. Get owner approval before applying.
+A workload sets either `template`, a full volume ID, or `image`, a pin
+label that `image_pins` resolves on this node. To publish a new image,
+follow [Build and qualify the golden images](build-base-image.md) through
+registration. Before updating the workload or its pin, follow
+[Change a workload's image version](change-workload-image-version.md)
+for the backup, guards, plan, and apply. Submit the pin in a pull request
+separate from the registry entry.
 
 ## A second PVE server
 
