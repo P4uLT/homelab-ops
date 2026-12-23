@@ -15,8 +15,9 @@ the first message.
 
 ## Secret-handling rules
 
-- Never commit credentials, private keys, host inventories, or rendered
-  secrets.
-- Use SOPS with age keys for secrets that the repository stores. The SOPS
-  workflow isn't implemented yet.
+- Don't commit credentials, private keys, private host inventories, or
+  rendered secrets. Tracked inventory may contain hostnames and group names,
+  but not addresses or connection secrets.
+- Use SOPS with age keys for secrets that the repository stores.
+  The procedure lives in [SOPS and age procedures](../docs/sops.md).
 - If someone may have exposed a credential, revoke and rotate it immediately.

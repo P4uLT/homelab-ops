@@ -20,16 +20,20 @@ Off-site copies are planned. Bucket-loss recovery isn't qualified here.
 5. Inspect a plan before resuming infrastructure changes.
    Stop on unexpected creation, replacement, or deletion.
 
-Noncurrent bucket versions expire after 90 days.
+Check whether the snapshot is still within the [bucket's retention window](../../terraform/BACKEND.md#design).
+If it expired, use an approved encrypted backup instead.
 
 ## Recover after bucket loss
 
-1. Recover the [bootstrap root](#recover-the-bootstrap-root) before reviewing a replacement bucket and its access policy.
-2. Restore each root's encrypted state to its intended backend location before resuming plans.
-3. If no usable state copy exists, import existing resources through a reviewed recovery plan.
+Don't apply an empty state to existing infrastructure. That can create
+duplicate resources or fail on existing objects.
 
-Don't apply an empty state to existing infrastructure.
-That can create duplicate resources or fail on existing objects.
+1. Recover the [bootstrap root](#recover-the-bootstrap-root) before
+   reviewing a replacement bucket and its access policy.
+2. Restore each root's encrypted state to its intended backend location
+   before resuming plans.
+3. If no usable state copy exists, import existing resources through a
+   reviewed recovery plan.
 
 ## Recover the bootstrap root
 

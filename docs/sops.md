@@ -17,11 +17,13 @@ list, not private keys or decrypted values.
 
 `.sops.yaml` selects recipients for files ending in `.sops.yaml`.
 
-1. Create your file with plain values.
-2. Run `task sops:encrypt -- <path>`. SOPS encrypts the file content.
-3. Run `task sops:decrypt -- <path>`. Pipe plaintext to its consumer instead of a file.
-4. Run `task sops:edit -- <path>` to edit values. SOPS re-encrypts them when the editor closes.
-5. Check the encrypted file with `grep 'ENC\[AES256_GCM' <path>`. The command must show at least one encrypted value.
+- For a new file, create it with plain values and run
+  `task sops:encrypt -- <path>` before staging it. Check the encrypted
+  file with `grep 'ENC\[AES256_GCM' <path>`. Expect at least one match.
+- To read decrypted values, pipe `task sops:decrypt -- <path>` directly
+  to its consumer. Don't write the plaintext to a file.
+- To edit an existing encrypted file, run `task sops:edit -- <path>`.
+  SOPS re-encrypts the values when the editor closes.
 
 `task sops:encrypt-all` encrypts plain `*.sops.yaml` files, skipping encrypted
 files and `.sops.yaml`. `task sops:check-all` checks encryption without printing values.
@@ -52,11 +54,11 @@ Ansible fails during variable loading without the age key.
 3. Copy the main or backup key to `.age.key.txt` with mode 600.
    Follow [Setup on a new machine](#setup-on-a-new-machine), steps 3 and 4.
 4. Run `git status --ignored`. Check that Git ignores `.age.key.txt`.
-5. Run `task verify`.
-
-For step 5, OpenTofu also needs the state passphrase in `.env.tf` to initialize
-encrypted state. Ansible uses the age-key path from `mise.toml`.
-The first vendor, provider, and plugin downloads need network access.
+5. Use the decrypt check in [Setup on a new machine](#setup-on-a-new-machine)
+   to verify the recovered key without printing plaintext.
+6. Follow the [quickstart](../README.md#quickstart) to run `task verify`.
+   OpenTofu needs the state passphrase in `.env.tf`. The first vendor,
+   provider, and plugin downloads need network access.
 
 ## Lost main key
 

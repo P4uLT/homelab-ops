@@ -9,7 +9,7 @@ Use one `homelab-ops-<class>` bucket and one allowlisted project user per data
 class. Don't share users across classes. Separate sources by key prefix,
 such as `vm/`, `lxc/`, `docker/`, and `k8s/` under backups.
 
-| Class | Bucket | Status |
+| Class | Bucket class suffix | Status |
 | --- | --- | --- |
 | Terraform state | `tfstate` | live, see [Terraform state design](../terraform/BACKEND.md) |
 | Workload backups | `backups` | not created yet |

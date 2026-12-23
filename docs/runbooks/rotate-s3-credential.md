@@ -17,17 +17,23 @@ Workload roots use it for their S3 backend.
    `prevent_destroy` line of `ovh_cloud_project_user_s3_credential.state`,
    with the reason and the date. Commit it.
 
-2. Replace the credential:
+2. Plan the replacement. Expect `1 to add, 0 to change, 1 to destroy`.
+   Stop if the plan shows anything else. The apply revokes the old pair,
+   and all state clients need the new pair. With approval, run the plan:
+
+   ```sh
+   task tf:ovh-bootstrap-plan -- -replace=ovh_cloud_project_user_s3_credential.state
+   ```
+
+   Review that plan. After separate approval, run the replacement:
 
    ```sh
    task tf:ovh-bootstrap-apply -- \
      -replace=ovh_cloud_project_user_s3_credential.state -auto-approve
    ```
 
-   Expect `1 to add, 0 to change, 1 to destroy`. The apply revokes the old
-   pair and creates a new one.
-
-3. Read the new pair:
+3. In a private, unrecorded terminal, read the new pair. Both raw outputs
+   print secrets:
 
    ```sh
    task tf:ovh-bootstrap-output -- -raw s3_access_key
