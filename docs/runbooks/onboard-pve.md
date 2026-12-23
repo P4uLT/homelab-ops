@@ -25,11 +25,59 @@ onboarding, storage changes, and builds. Check mode can also change the node.
    [SSH key and host-key practices](../ssh.md). The key must be reachable by
    SSH: loaded in the agent, or named by an `IdentityFile` for the node's
    address.
-2. Pin the node host key. See [Pin a host key](pin-host-keys.md):
-   `task ansible:hostkey -- <node-ip>`, compare on the node console, then
-   `task ansible:hostkey-pin -- <node-ip>`.
+2. Follow [Pin a host key](pin-host-keys.md) for the console comparison
+   and pin. If this node was reinstalled, use its replacement-key
+   procedure.
+3. Give the initial account your public key. A fresh Proxmox VE accepts the
+   root password chosen at install:
+
+   ```sh
+   ssh-copy-id root@NODE
+   ssh -o PasswordAuthentication=no root@NODE true
+   ```
+
+   The second command must succeed without a password. Onboarding needs that
+   key, and closes password login at its end.
+
+In the commands of this page, replace `NODE` with the inventory name.
+
+## Onboard the machine
+
+Onboarding creates the fleet account using the node's initial login identity.
+It verifies access and privilege escalation before disabling password login.
+This is separate from the node-specific users created below and requires owner approval.
+
+1. Check the console. A node needs the PVE console or a management card,
+   reachable and tested: the run ends by closing password login.
+2. Configure image-build access before disabling password login. The
+   login takes a key or a loaded agent:
+   [Select inputs](build-base-image.md#3-select-inputs) names the
+   prerequisite for `packer/hosts/<node>.local.pkrvars.hcl`.
+3. Onboard with the initial login identity:
+
+   ```sh
+   task ansible:onboard HOST=NODE IDENTITY=root
+   ```
+
+   The run disables password login only after the account and escalation checks pass.
+4. Check the fleet account:
+
+   ```sh
+   task ansible:playbook -- playbooks/servers/system/users.yml -l NODE
+   ```
+
+   Expect `changed=0`, which says the account was already complete.
+
+Onboarding doesn't store the initial identity.
+`ansible_user` in `ansible/inventory/servers/group_vars/all/vars.yml` remains
+the fleet account. Root key access remains available for cluster operations.
 
 ## Create the users
+
+Convergence reaches the node as the fleet account. On a raw or erased
+node, run "Onboard the machine" above first. The fleet login doesn't exist
+until onboarding creates it. On a node that already holds the fleet account,
+the order doesn't matter.
 
 1. Run the local checks: `task verify`.
 2. Preview the changes: `task ansible:converge-check HOST=<node>`. Set
@@ -38,7 +86,7 @@ onboarding, storage changes, and builds. Check mode can also change the node.
 
    ```sh
    echo 'pve_storages: []' > /tmp/skip-storages.yml
-   task ansible:converge HOST=<node> -- -e @/tmp/skip-storages.yml
+   task ansible:converge HOST=NODE -- -e @/tmp/skip-storages.yml
    ```
 
    Use the file form. The shell layers turn inline `-e "pve_storages=[]"` into
@@ -51,36 +99,6 @@ onboarding, storage changes, and builds. Check mode can also change the node.
 
 4. Prove the Terraform token by planning the node's workload root. Jarvis uses
    `task tf:proxmox-jarvis-plan`. Add a matching task for each new root.
-
-## Onboard the machine
-
-Onboarding creates the fleet account using the node's initial login identity.
-It verifies access and privilege escalation before disabling password login.
-This is separate from the node-specific users created above and requires owner approval.
-
-1. Check the console. A node needs the PVE console or a management card,
-   reachable and tested: the run ends by closing password login.
-2. Configure key-based image-build access before disabling password login.
-   Set `pve_ssh_key_path` in `packer/hosts/<node>.local.pkrvars.hcl`.
-   Load the key for `root` access to the PVE node.
-3. Onboard with the initial login identity:
-
-   ```sh
-   task ansible:onboard HOST=<node> IDENTITY=root
-   ```
-
-   The run disables password login only after the account and escalation checks pass.
-4. Check the fleet account:
-
-   ```sh
-   task ansible:playbook -- playbooks/servers/system/users.yml -l <node>
-   ```
-
-   Expect `changed=0`, which says the account was already complete.
-
-Onboarding doesn't store the initial identity.
-`ansible_user` in `ansible/inventory/servers/group_vars/all/vars.yml` remains
-the fleet account. Root key access remains available for cluster operations.
 
 ## Storages
 
@@ -95,14 +113,12 @@ Jarvis is the only configured Packer node.
 Adding another node needs approved public and private node files.
 
 1. Keep public storage and bridge facts in `packer/hosts/<node>.pkrvars.hcl`.
-2. Keep private connection inputs in `<node>.local.pkrvars.hcl`, mode 600.
-3. Pin the exact parent basename in the selected recipe.
-   Base uses a vendor parent. Docker uses a qualified base archive.
-4. With owner approval, run
-   `task packer:build RECIPE=debian-13/lxc/base HOST=<node>`.
-   Use `task packer:build-all HOST=<node>` only for the approved development scope.
-5. Qualify the archive before Terraform selects it. Retain the qualified archive. See
-   [Build and qualify the golden images](build-base-image.md).
+2. Keep private connection inputs in `packer/hosts/<node>.local.pkrvars.hcl`,
+   mode 600.
+3. Follow [Build and qualify the golden images](build-base-image.md) to
+   select sources, get approval for the build scope, qualify, register,
+   and retain the release. Use `task packer:build-all HOST=<node>` only
+   for the approved development scope.
 
 ## Remove reviewed logs
 
