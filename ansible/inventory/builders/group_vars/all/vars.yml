@@ -1,7 +1,8 @@
 ---
 # Every build container is reached the same way: the Proxmox plugin runs the
 # module inside the container through pct exec. Packer adds the node, the
-# login, the key, and the pinned CTID as extra variables.
+# login, the key, and the pinned CTID as extra variables. The VM builders are
+# the exception: grp_image_builders_vm overrides this with SSH.
 ansible_connection: community.proxmox.proxmox_pct_remote
 ansible_python_interpreter: /usr/bin/python3
 

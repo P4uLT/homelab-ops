@@ -1,0 +1,75 @@
+---
+# A VM build guest answers over SSH, through the Packer relay. The container
+# builds keep pct exec, from group_vars/all, which can't reach a VM.
+ansible_connection: ssh
+
+# The shared image plays keep become: false because pct exec already runs as
+# root. A VM guest logs in as an unprivileged account, so the inventory
+# variable overrides the play keyword.
+ansible_become: true
+
+# Match the Debian cloud runtime. APT resolves the libraries.
+image_vm_apt_packages:
+  - apparmor
+  - apt-listchanges
+  - bash-completion
+  - bind9-host
+  - cloud-guest-utils
+  - cloud-init
+  - cloud-initramfs-growroot
+  - cloud-utils
+  - iptables
+  - libnss-myhostname
+  - man-db
+  - manpages
+  - pciutils
+  - polkitd
+  - psmisc
+  - qemu-guest-agent
+  - reportbug
+  - screen
+  - socat
+  - ssh-import-id
+  - systemd-timesyncd
+  - tcpdump
+  - traceroute
+  - uuid-runtime
+  - vim
+apt_packages: "{{ image_base_apt_packages + image_vm_apt_packages }}"
+
+# The ISO installer adds these packages, and the Debian cloud image lacks
+# them. The installer picks the microcode from the CPU of the build host.
+image_vm_absent_packages:
+  - amd64-microcode
+  - busybox
+  - console-setup
+  - console-setup-linux
+  - cron
+  - cron-daemon-common
+  - debconf-i18n
+  - dmidecode
+  - installation-report
+  - intel-microcode
+  - iucode-tool
+  - kbd
+  - keyboard-configuration
+  - laptop-detect
+  - libjansson4
+  - liblocale-gettext-perl
+  - libnftables1
+  - libtext-iconv-perl
+  - logrotate
+  - nftables
+  - xkb-data
+
+# Their packages leave these groups behind when they're purged.
+image_vm_absent_groups:
+  - crontab
+  - netdev
+
+# Only a build container is named builder-<vmid>. No VM guest is, so the
+# bootstrap identity gate doesn't fit.
+image_bootstrap_verify_hostname: false
+
+# Every clone of a VM image boots through cloud-init.
+image_finalize_cloud_init: true

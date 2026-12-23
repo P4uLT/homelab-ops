@@ -1,5 +1,5 @@
 ---
-# raw bootstraps modules. The explicit shell keeps operators inside pct exec.
+# raw bootstraps modules. The explicit shell keeps operators inside the guest.
 - name: Check for the module interpreter
   ansible.builtin.raw: >-
     /bin/sh -c 'test -x /usr/bin/python3 && echo present || echo missing'
@@ -25,3 +25,4 @@
       Connected to {{ ansible_facts.hostname }}, expected builder-{{ image_bootstrap_vmid }}.
       Check the container identifier and the image provisioner's input.
     quiet: true
+  when: image_bootstrap_verify_hostname

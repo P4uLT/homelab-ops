@@ -9,6 +9,11 @@ all:
       children:
         grp_image_builders_base:
         grp_image_builders_docker:
+        # The machine type crosses the images: a VM builder is also in its
+        # image group. The priority makes this group win over that one.
+        grp_image_builders_vm:
+          vars:
+            ansible_group_priority: 10
     # Opt-in service groups. A builder joins one when its image carries that
     # service. An empty group is a skipped play.
     grp_services_docker:

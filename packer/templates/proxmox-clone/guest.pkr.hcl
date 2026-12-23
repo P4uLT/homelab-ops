@@ -1,0 +1,1 @@
+../shared/guest.pkr.hcl

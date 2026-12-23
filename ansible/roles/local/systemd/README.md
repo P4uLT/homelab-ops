@@ -61,7 +61,9 @@ Each consuming inventory declares that static policy. The caller binds it:
 Services must already exist on a running systemd system.
 The role doesn't install packages, create unit files, configure drop-ins, or mask services.
 Privilege escalation belongs to the caller.
-The server play uses `become: true`. The image connection already executes as root, without `sudo`.
+The server play uses `become: true`. The LXC image connection runs as root,
+through `pct exec`. The VM image connection logs in as an unprivileged
+account, so its inventory opts into privilege escalation.
 
 Inputs use the local `apt` conventions for names, types, defaults, and inventory policy.
 The tumf, cimon, and O1labs roles also render unit files. This role uses the

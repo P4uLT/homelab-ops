@@ -1,0 +1,5 @@
+---
+# The container build names its guest builder-<vmid>, and the bootstrap role
+# checks that hostname. A VM guest has no fixed hostname, so the caller can
+# relax the identity gate per builder.
+image_bootstrap_verify_hostname: true
