@@ -7,15 +7,17 @@ maintenance, image builds, and machine onboarding.
 
 | Path | Purpose |
 | --- | --- |
-| `config/` | `ansible.cfg`, symlinked at `ansible/` for auto-discovery, plus logs, retry files, and project `known_hosts` |
+| `config/` | `ansible.cfg`, symlinked at `ansible/` for auto-discovery, plus logs and retry files |
 | `requirements.yml` | Role and collection pins for Galaxy |
 | `inventory/servers/` | Managed machines. `groups.yml` defines the tree and `hosts.yml` defines membership. Workload roots generate inventory fragments for Terraform-created LXC containers and VM workloads with the `ansible` capability |
-| `inventory/builders/` | Packer build containers, one host per image |
+| `inventory/builders/` | Packer build targets, one inventory alias per image |
 | `inventory/*/group_vars/` | Variables beside each inventory. Each group directory contains `vars.yml`, `secrets.sops.yaml`, or both |
 | `playbooks/site.yml` | Server system configuration and opt-in services |
 | `playbooks/image.yml` | Image build chain: `image/base.yml`, `image/services/<name>.yml`, and `image/stacks/<name>.yml` |
 | `playbooks/bootstrap.yml` | One-time account creation, access verification, and password-login closure |
 | `playbooks/verify.yml` | Local verification |
+| `playbooks/oper/image_check.yml` | Image check plays: assert one clone per Packer call, compare the two clones after the run |
+| `playbooks/oper/image_compare.yml` | Image compare plays: read one side per Packer call, compare the two sides after the run |
 | `roles/`, `collections/` | Tracked `local/` content and pinned, ignored `vendors/` content. Collection vendor markers remain tracked |
 | `plugins/` | Local filters, lookups, callbacks, and modules |
 | `vars/` | Explicitly loaded variable files, empty |
@@ -35,16 +37,23 @@ parallel task or an installation-specific wrapper.
 
 | Role | Contract |
 | --- | --- |
-| [apt](roles/local/apt/README.md) | Local adoption of WeAreInteractive's Advanced Package Tool (APT) role. Inventory selects packages and upgrades. Image preparation uses `apt_cache_valid_time: 0` to refresh a potentially empty sealed cache |
+| [apt](roles/local/apt/README.md) | Local adoption of WeAreInteractive's Advanced Package Tool (APT) role. Inventory selects packages and upgrades. The base image play refreshes the index before it calls the role |
 | [fleet_account](roles/local/fleet_account/README.md) | Install `sudo` with upgrades off, then pass a nonempty `fleet_account_users` list to `robertdebock.users`. Callers bind their inventory's `fleet_users` |
 | [image_bootstrap](roles/local/image_bootstrap/README.md) | Install the module interpreter and verify the build-container identity |
 | [image_finalize](roles/local/image_finalize/README.md) | Seal the image after provisioning |
+| [sshd](roles/local/sshd/tasks/main.yml) | Write the SSH login policy that servers and images share, and assert what `sshd` resolves. It never reloads the service: the onboarding play does. Image builds set `sshd_restore_package_config: true` |
 | [systemd](roles/local/systemd/README.md) | Manage existing services from `systemd_services`, without creating units or installing dependencies. Privilege escalation belongs to the caller |
 
 The [provenance record](roles/local/apt/UPSTREAM.md) specifies its source
 and local changes. Server calls use the default cache lifetime.
-Population packages belong in inventory `group_vars`. The Debian LXC and
-base-image groups select `curl` and `ca-certificates`.
+Population packages belong in inventory `group_vars`. The base-image group
+selects `curl`, `ca-certificates`, and `unattended-upgrades`. Debian LXC
+hosts select `curl` and `ca-certificates`.
+
+The base image play installs certificate roots before it switches APT to
+HTTPS. It sets Debian sources and `C.UTF-8` for LXC and VM images. Server
+package policy stays separate.
+
 Docker and Proxmox use their vendor role interfaces and repository setup.
 
 The static `container_service_units` lists in `grp_servers_lxc` and
@@ -63,6 +72,19 @@ without masking it. Omitted actions leave existing settings unchanged.
   package policy. Proxmox nodes don't join that group.
 - **Manual Debian LXC:** use a leaf such as `grp_servers_lxc_<host>` under
   `grp_servers_lxc_debian`.
+
+Running workloads from these images install Debian security updates
+automatically. For other updates, including ordinary Debian fixes and
+Docker, rebuild the image. Each build installs all available updates before
+sealing. Don't perform major upgrades in place.
+
+The image disables cloud-init package installation and upgrades on first
+boot. The `packages:` and `package_upgrade` user-data settings don't run.
+
+Debian doesn't reboot a VM automatically after a security update. A new
+kernel takes effect at reboot. Compare the running kernel (`uname -r`)
+with the installed kernel packages (`dpkg -l 'linux-image-*'`). Containers
+use the Proxmox node's kernel and don't need a separate reboot to load it.
 
 Mutable and immutable membership must be disjoint. Group names must be unique
 within an inventory. Packer defines artifact inheritance across separate
@@ -83,10 +105,21 @@ Use `HOST=grp_servers_proxmox` only for an intended group-wide run.
 Service membership is opt-in and independent of maintenance populations.
 `grp_services_docker` selects runtime Docker recipients. The runtime play is
 `servers/services/docker.yml`, and the image play is `image/services/docker.yml`.
-Both use the same vendor role, with policy in their own inventory's
-`group_vars/<group>/vars.yml`. Variables aren't shared between inventories.
+Both use the same vendor role, and one policy file serves both sides: the
+builders `grp_services_docker` group directory is a relative link to
+`servers/group_vars/grp_services_docker`. Adding a service means one role, one
+play per side, and one linked policy. A linked group never holds a SOPS file:
+the link would load it in every build.
 
-In builders, `builder-docker` joins `grp_services_docker` for policy.
+In builders, every VM builder joins `grp_image_builders_vm` next to its image
+group. Its `ansible_group_priority` makes it win over the image group.
+
+The VM baseline sets the Debian cloud runtime packages, serial console,
+and root mount options. It boots the required kernel before
+it purges old kernels. The seal resets cloud-init state and leaves no build
+hostname on disk. LXC images don't run these VM plays.
+
+In builders, `builder-lxc-docker` joins `grp_services_docker` for policy.
 `grp_image_builders_docker` and Packer's host limit select its recipe.
 The Docker call refreshes the apt index from the sealed parent before
 installing Debian dependencies. Packer selects its parent artifact.
