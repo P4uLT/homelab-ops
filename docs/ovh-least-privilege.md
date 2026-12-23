@@ -14,9 +14,10 @@ Narrow rules can require additional method/path pairs as provider calls change.
 The one-time bootstrap uses `GET`, `POST`, `PUT`, and `DELETE` on `/*`.
 This grants account-wide access. Protect the credential like the age key.
 
-## The durable option
+## Scoped alternative
 
-The scoped alternative uses an OAuth2 service account and an IAM policy.
+An OAuth2 service account and IAM policy can replace the account-wide key.
+The bootstrap doesn't configure this alternative.
 
 - `ovh_me_api_oauth2_client` uses `flow = "CLIENT_CREDENTIALS"`. Its outputs are
   `client_id`, `client_secret`, and an identity URN.

@@ -6,14 +6,35 @@ This runbook covers the first deployment and acceptance checks for the optional 
 
 Get owner approval before each live plan, apply, firewall change, or live check. Mock tests verify the OpenTofu payload, not TrueNAS behavior.
 
-1. Confirm the provisioning identity has the app roles. Set `provision_apps = true` in `terraform/bootstrap/truenas/gen8/gen8.local.auto.tfvars`. Follow steps 1 and 2 in [the RustFS runbook](truenas-install-rustfs-app.md#prepare-the-inputs).
-2. Add a `restic` entry to `datasets` with `share_type = "APPS"`. Set its name to `tank/restic` or the value selected by `rest_server_app_dataset`.
-3. If the dataset doesn't exist, keep `rest_server_app_enabled = false`. Keep its `restic` entry in `datasets`. Review and apply a dataset-only plan after owner approval. Confirm user and group ID `568` can write to the dataset before enabling the app.
-4. If `terraform/truenas/gen8/gen8.local.auto.tfvars` doesn't exist, copy `gen8.local.auto.tfvars.example` to it. If the file exists, add the missing `restic` entries to it. Don't replace the file or overwrite its values. Restrict it to your user with `chmod 600 terraform/truenas/gen8/gen8.local.auto.tfvars`.
-5. Set `rest_server_app_enabled = true` and keep the chart version pinned to `1.1.17`. Replace both placeholders in `rest_server_app_users`. Use a lowercase username and a password of at least eight characters. Mint the password outside OpenTofu. It enters sensitive chart values and encrypted state. Keep it separate from the Restic repository password.
-6. Set `rest_server_app_certificate_id` to the numeric ID from the bootstrap `acme_certificate_ids` map. Choose a certificate that covers the Restic DNS name. See [the certificate issuance runbook](truenas-acme-ovh.md#choose-certificate-entries). Its `shared` key is an example, not a requirement.
-7. Confirm the Restic DNS name resolves to the NAS. Confirm each client trusts the certificate chain for that name.
-8. Restrict `rest_server_app_port` to approved clients in the NAS firewall before enabling the app. The app binds to every interface. The default port is `30248`.
+1. Confirm the provisioning identity has the app roles. Set
+   `provision_apps = true` in
+   `terraform/bootstrap/truenas/gen8/gen8.local.auto.tfvars`. Follow steps 1
+   and 2 in [the RustFS runbook](truenas-install-rustfs-app.md#prepare-the-inputs).
+2. If `terraform/truenas/gen8/gen8.local.auto.tfvars` doesn't exist, copy
+   `gen8.local.auto.tfvars.example` to it. If it exists, keep its values and
+   add only entries that are missing. Restrict it to your user with
+   `chmod 600 terraform/truenas/gen8/gen8.local.auto.tfvars`.
+3. Add a `restic` entry to `datasets` with `share_type = "APPS"`. Set its
+   name to `tank/restic` or to the value selected by `rest_server_app_dataset`.
+4. If the dataset doesn't exist, keep `rest_server_app_enabled = false` and
+   leave the `restic` entry in `datasets`. Review a dataset-only plan and
+   apply it after approval. Confirm user and group ID `568` can write to
+   the dataset before enabling the app.
+5. Check the local inputs and encrypted state protections. The HTTP
+   password enters sensitive chart values and encrypted state. Keep it
+   separate from the Restic repository password.
+6. Set `rest_server_app_enabled = true` and keep the chart version pinned
+   to `1.1.17`. Replace both placeholders in `rest_server_app_users`.
+   Use a lowercase username and a password of at least eight characters.
+   Mint the password outside OpenTofu.
+7. Set `rest_server_app_certificate_id` to the numeric ID from the
+   bootstrap's `acme_certificate_ids` map. Choose a certificate that covers
+   the Restic DNS name. See [the certificate issuance runbook](truenas-acme-ovh.md#choose-certificate-entries).
+   Its `shared` key is an example, not a requirement.
+8. Confirm the Restic DNS name resolves to the NAS and each client trusts
+   its certificate chain.
+9. Restrict `rest_server_app_port` to approved clients in the NAS firewall
+   before enabling the app. It binds to every interface and defaults to `30248`.
 
 ## Install the application
 
@@ -23,13 +44,13 @@ Get approval before the live plan. Review the plan and stop if it includes unexp
 task tf:truenas-gen8-plan
 ```
 
-After a separate approval, apply the reviewed plan:
+The plan masks sensitive application values. After separate approval,
+run the apply. Review its fresh plan against the same criteria before
+confirming:
 
 ```sh
 task tf:truenas-gen8-apply
 ```
-
-The plan masks sensitive application values. Check the local inputs and encrypted state protections before applying.
 
 ## Verify the service and restore a test backup
 

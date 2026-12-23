@@ -92,12 +92,14 @@ apply.
 
 ## Add more datasets
 
-Add an entry to `datasets` in the storage tfvars, then follow the page for its
-clients. Keep the map key stable: changing it changes the resource address.
-Set a share's `enabled` to `false` to disable it without deleting it.
+For an existing dataset, keep its `share_type`: changing it recreates the
+dataset. For a new dataset, choose one of the common presets below. Omitting
+`share_type` uses `GENERIC`.
 
-`share_type` selects the TrueNAS dataset preset at creation. Without it, the
-dataset uses `GENERIC`. Changing it recreates the dataset.
+Add a new entry to `datasets` in the storage tfvars, then follow the page
+for its clients. Keep the map key stable: changing it changes the resource
+address. Set a share's `enabled` to `false` to disable it without deleting
+it.
 
 | `share_type` | Use it for | ACL |
 | --- | --- | --- |

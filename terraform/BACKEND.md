@@ -19,8 +19,10 @@ backend that depends on itself.
 | Encryption of the state payload | OpenTofu native encryption (AES-GCM, passphrase in `.env.tf`) |
 | Access | One dedicated project user with the `objectstore_operator` role, an allowlist policy, and no `DeleteBucket` or `DeleteObjectVersion` |
 
-SSE protects bucket objects. Native encryption also protects downloaded state
-and backups, using the passphrase in `.env.tf`.
+SSE protects objects in the bucket. OpenTofu native encryption still
+protects a direct copy of the bucket object or encrypted local state file.
+`tofu state pull` prints decrypted state, which can include credentials.
+Copy the encrypted object for a recovery backup.
 
 ## The bootstrap root
 
@@ -119,7 +121,7 @@ Root-specific connection secrets use git-ignored `*.local.auto.tfvars` beside th
 | OVH API key triple | Minted once (`ovhcloud login` or the createToken page) | `.env.account.ovh.tf`, git-ignored |
 | Project ID | OVHcloud account | `.env.account.ovh.tf` (`OVH_CLOUD_PROJECT_SERVICE`) |
 | State encryption passphrase | Chosen once | `.env.tf` (`TF_VAR_state_passphrase`) and the recovery kit |
-| S3 access and secret keys | Printed once by the bootstrap apply | `.env.tf` (`AWS_*`) and the recovery kit |
+| S3 access and secret keys | Read from the bootstrap's named outputs after apply | `.env.tf` (`AWS_*`) and the recovery kit |
 | Bucket name | Chosen once | `.env.tf` (`TF_VAR_bucket_name`) |
 | Bucket region | Chosen once | The root's `ovh.local.auto.tfvars`, git-ignored |
 | PVE access-management API token, per node | Issued outside OpenTofu | `bootstrap/pve/<node>/<node>.local.auto.tfvars`, git-ignored |
@@ -131,22 +133,15 @@ S3 keys also appear in the encrypted bootstrap state.
 Other roots use the copies in `.env.tf` through native `AWS_*` variables.
 Keep credential values out of tracked files.
 
-## Tasks
+## Checks and commands
 
-```sh
-task tf:init               # initialize every root; downloads the provider
-task tf:ovh-bootstrap-plan     # preview; safe to repeat
-task tf:ovh-bootstrap-apply    # create; idempotent
-task tf:ovh-bootstrap-output   # read the S3 keys after the apply
-task tf:ovh-bootstrap-state-list
-task tf:proxmox-jarvis-plan        # preview the PVE workload; reads the node
-task tf:proxmox-jarvis-apply       # change the node; owner approval
-task tf:fmt-check          # offline format check, part of task verify
-task tf:validate           # init, then schema-check every root
-```
-
-Follow [Bootstrap the state backend](../docs/runbooks/bootstrap-tf-backend.md)
-or [Provision an LXC workload](../docs/runbooks/provision-pve-ct.md).
+Use `task tf:fmt-check` for offline format checks. `task tf:validate`
+initializes the roots before schema checks and can contact remote backends.
+For the available scopes and approval rules, see
+[Root commands](README.md#root-commands). Follow
+[Bootstrap the state backend](../docs/runbooks/bootstrap-tf-backend.md)
+for setup and [Provision an LXC workload](../docs/runbooks/provision-pve-ct.md)
+for the first workload.
 
 ## Recovery
 

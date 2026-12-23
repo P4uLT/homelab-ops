@@ -13,20 +13,19 @@ Get owner approval before changing a backend location or contacting managed syst
 
 ## Migrate a backend location
 
-1. Pause state writers.
-2. Preserve the source state and any destination state.
-3. Keep the passphrase and encryption configuration available.
-4. Retain the old backend metadata for the approved `tofu init -migrate-state` operation.
-5. Supply the destination's partial backend configuration.
-6. Check the copied state.
-7. Review a plan before applying infrastructure changes.
+1. Pause state writers. Don't let both roots manage the same resources.
+2. Preserve the source state and any destination state. Keep the matching
+   passphrase and encryption configuration available.
+3. Retain the old backend metadata. In the affected root, prepare the
+   destination's partial backend configuration.
+4. After approval, run `tofu init -migrate-state` for that root with the
+   destination's backend settings. Review the migration prompt before
+   accepting the copy. Don't use `-force-copy` to bypass that review.
+5. Compare the copied state with the preserved source. Review a plan
+   before resuming infrastructure changes. Stop on unexpected changes.
 
-Don't let two roots manage the same resources.
-
-`-reconfigure` selects a backend without copying state.
-It doesn't replace a migration.
-`-force-copy` accepts migration prompts automatically.
-Don't use it to bypass destination-state review.
+`-reconfigure` selects a backend without copying state. It doesn't replace
+a migration.
 Resource `moved` blocks change addresses within state, not its bucket or object key.
 
 ## Related

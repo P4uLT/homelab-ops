@@ -5,9 +5,8 @@ See [Terraform state design](../../terraform/BACKEND.md) for the frozen bootstra
 
 ## Prerequisites
 
-- The `OVH_*` values from `.env.account.ovh.tf.example` and
-  `TF_VAR_state_passphrase` from `.env.tf.example`, filled into the matching
-  local files.
+- The templates `.env.account.ovh.tf.example` and `.env.tf.example`.
+  The steps below fill their matching git-ignored files.
 - Owner approval, because this creates billable resources.
 - The design in [Terraform state design](../../terraform/BACKEND.md).
 
@@ -41,11 +40,9 @@ under `~/.config/ovhcloud/`, outside the repository.
    `homelab-ops-tofu`.
 3. Pick the expiration. `Unlimited` fits credentials that must remain valid during infrastructure operations.
    Rotate them deliberately instead.
-4. Add the rules. The provider checks the credential at start-up with
-   `GET /auth/details`, an account-level call outside `/cloud/project`. A
-   token scoped only to `/cloud/project/*` fails there. The message reads
-   `OVH client seems to be misconfigured` followed by
-   `403 This call has not been granted`.
+4. Add the rules. A project-only key fails the provider's account-level
+   check. See [Bootstrap key](../ovh-least-privilege.md#bootstrap-key)
+   for the request path and error.
 
    **Recommended rules:**
 
@@ -105,7 +102,8 @@ Get owner approval before creating billable resources in step 5.
 3. Initialize the root: `task tf:init`. It downloads the OVH provider.
 4. Preview: `task tf:ovh-bootstrap-plan`. Expect five resources to add.
 5. Create: `task tf:ovh-bootstrap-apply`.
-6. Read the credentials. The apply masks both values, so read them explicitly:
+6. In a private, unrecorded terminal, read the credentials. The apply masks
+   both values, but these commands print them:
 
    ```sh
    task tf:ovh-bootstrap-output -- -raw s3_access_key
@@ -145,7 +143,7 @@ A start-up failure that names no resource comes from `/auth/details`.
 
 - [Rotate the S3 credential](rotate-s3-credential.md) when the key pair may
   have leaked.
-- [OVH least privilege](../ovh-least-privilege.md) to stop using the broad
-  account key on every apply.
+- [OVH least privilege](../ovh-least-privilege.md) for a scoped alternative
+  to the bootstrap root's broad account key.
 - [Provision an LXC workload with Terraform](provision-pve-ct.md): the first
   root that writes state to this bucket.

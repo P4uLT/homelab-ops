@@ -8,7 +8,8 @@ for how the client account, share, and filesystem permissions fit together.
 
 ## Before you start
 
-Check these conditions before you change the configuration:
+Get owner approval before contacting TrueNAS or a client, including for
+plans and access tests. Check these conditions first:
 
 - The pool, the provisioning access, and the SMB group and user exist. See
   [Bootstrap TrueNAS](bootstrap-truenas.md).
