@@ -1,0 +1,11 @@
+---
+galaxy_info:
+  author: "P4uLT"
+  description: Write the SSH login policy shared by the servers and the images.
+  license: "MIT"
+  min_ansible_version: "2.21"
+  platforms:
+    - name: "Debian"
+      versions: ["trixie"]
+
+dependencies: []

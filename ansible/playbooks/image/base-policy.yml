@@ -1,0 +1,96 @@
+# code: language=ansible
+---
+- name: Set the Debian base image policy
+  hosts: grp_image_builders_base
+  gather_facts: true
+  gather_subset:
+    - min
+  become: false
+
+  tasks:
+    # The base policy is Debian end to end, so refuse before any apt task.
+    - name: Refuse a base image that isn't Debian
+      ansible.builtin.assert:
+        that: ansible_facts['os_family'] == 'Debian'
+        fail_msg: The base image supports Debian only.
+        quiet: true
+
+    - name: Read the installed package names
+      ansible.builtin.package_facts:
+
+    - name: Install trust roots before switching to HTTPS
+      ansible.builtin.apt:
+        name: ca-certificates
+        update_cache: true
+        install_recommends: false
+      when: "'ca-certificates' not in ansible_facts.packages"
+
+    - name: Create the Debian mirror list directory
+      ansible.builtin.file:
+        path: /etc/apt/mirrors
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Set the Debian package sources
+      ansible.builtin.copy:
+        src: "apt/{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: '0644'
+      loop:
+        - { src: debian.list, dest: /etc/apt/mirrors/debian.list }
+        - { src: debian-security.list, dest: /etc/apt/mirrors/debian-security.list }
+        - { src: debian.sources, dest: /etc/apt/sources.list.d/debian.sources }
+        - { src: sources.list, dest: /etc/apt/sources.list }
+
+    - name: Remove obsolete installer source settings
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list~
+        - /etc/apt/apt.conf.d/00CDMountPoint
+        - /etc/apt/apt.conf.d/00trustcdrom
+        - /etc/apt/apt.conf.d/00InstallRecommends
+        - /etc/apt/apt.conf.d/00aptitude
+
+    - name: Fail if any package index can't be refreshed
+      ansible.builtin.command:
+        argv: [apt-get, update, -o, APT::Update::Error-Mode=any]
+      changed_when: false
+
+    - name: Apply the apt baseline
+      ansible.builtin.import_role:
+        name: apt
+
+    - name: Set the UTF-8 locale
+      ansible.builtin.copy:
+        src: locale.conf
+        dest: /etc/locale.conf
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Link the compatibility locale path
+      ansible.builtin.file:
+        src: ../locale.conf
+        path: /etc/default/locale
+        state: link
+        force: true
+
+    - name: Disable generation of extra locales
+      ansible.builtin.replace:
+        path: /etc/locale.gen
+        regexp: '^([ \t]*[A-Za-z].*)$'
+        replace: '# \1'
+      when: "'locales' in ansible_facts.packages"
+      notify: Regenerate the locale archive
+
+  handlers:
+    - name: Regenerate the locale archive
+      ansible.builtin.command:
+        argv: [locale-gen]
+      changed_when: true

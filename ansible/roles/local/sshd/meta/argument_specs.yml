@@ -1,0 +1,11 @@
+---
+argument_specs:
+  main:
+    short_description: Write the shared SSH login policy, without reloading sshd
+    options:
+      sshd_restore_package_config:
+        description: >-
+          Replace /etc/ssh/sshd_config with the file openssh-server ships.
+          Every setting then comes from the package or the policy drop-in.
+        type: bool
+        default: false

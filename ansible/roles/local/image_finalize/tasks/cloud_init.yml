@@ -1,0 +1,58 @@
+---
+# A clone gets its key, hostname, network, and disk growth from cloud-init.
+# An image without these tools boots once and never becomes a usable clone.
+- name: Inspect the first-boot tools
+  ansible.builtin.stat:
+    path: "{{ image_finalize_tool }}"
+  loop:
+    - /usr/bin/cloud-init
+    - /usr/bin/growpart
+  loop_control:
+    loop_var: image_finalize_tool
+  register: image_finalize_tools
+
+- name: Require the first-boot tools
+  ansible.builtin.assert:
+    that: image_finalize_tools.results | rejectattr('stat.exists') | length == 0
+    fail_msg: Install cloud-init and cloud-guest-utils before sealing the image.
+    quiet: true
+
+- name: Inspect the installer network configuration
+  ansible.builtin.stat:
+    path: /etc/network/interfaces
+  register: image_finalize_interfaces
+
+# The installer pins the build guest's interface name. A clone can name its
+# interface differently, so cloud-init must own every interface but loopback.
+- name: Leave the clone network to cloud-init
+  ansible.builtin.copy:
+    content: |
+      auto lo
+      iface lo inet loopback
+
+      source /etc/network/interfaces.d/*
+    dest: /etc/network/interfaces
+    owner: root
+    group: root
+    mode: "0644"
+  when: image_finalize_interfaces.stat.exists
+
+- name: Reset the cloud-init state
+  ansible.builtin.command:
+    argv: [cloud-init, clean, --logs, --seed, --configs, all]
+  changed_when: true
+
+# An ISO install leaves the D-Bus copy as a regular file, so systemd reuses
+# the installer's id on every clone. Point it at /etc/machine-id instead.
+- name: Inspect the D-Bus machine id
+  ansible.builtin.stat:
+    path: /var/lib/dbus/machine-id
+  register: image_finalize_dbus_machine_id
+
+- name: Link the D-Bus machine id to the system identity
+  ansible.builtin.file:
+    src: /etc/machine-id
+    dest: /var/lib/dbus/machine-id
+    state: link
+    force: true
+  when: image_finalize_dbus_machine_id.stat.exists
