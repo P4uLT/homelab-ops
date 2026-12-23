@@ -93,6 +93,11 @@ ansible/
   and diffs can leak secret values into logs.
 - Don't run `-vv` or `--diff` on secret-bearing plays.
 - Check mode can change the node. Get owner approval before any host contact.
+- Briefs, reports, and drafts of an agent task go in
+  `docs/superpowers/workspaces/<date>-<task>/`, in the main checkout. Git
+  ignores it. Disks go in `packer/builds/`. Don't use `/tmp` or `~/.cache`.
+- Never run `git clean` with `-x`: it deletes the age key and every private
+  file.
 - A non-root node stores its `ansible_become_password` in the node group
   secrets file. Never a prompt setting in the config.
 
@@ -185,3 +190,4 @@ bare metal. Use `host` only when the system type is unknown.
 - `.agents/skills/identity-separation`: which layer may carry this homelab's identity.
 - `.agents/skills/ansible-layout`: where a play, a layer, or a file belongs.
 - `.agents/skills/ansible-roles`: when a local role earns its directory.
+- `.agents/skills/guest-ids`: which ID a PVE guest takes, and what an ID change destroys.

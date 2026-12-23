@@ -36,8 +36,8 @@ OpenTofu roots and modules, grouped by provider and target.
 - `talos-lab/` (planned): discovery VMs only. Production Talos nodes use bare metal outside Terraform.
 
 A workload apply writes `ansible/inventory/servers/iac.tf.<node>.yml` with
-Ansible-managed workload names and IDs, without addresses. Review and commit
-that generated fragment. See [Ansible populations](../ansible/README.md#populations)
+Ansible-managed workload names and IDs, without addresses. Git ignores that
+generated fragment: it lists your own guests. See [Ansible populations](../ansible/README.md#populations)
 for group membership. Store connection addresses in encrypted inventory.
 
 State uses OVH S3, except the OVH bootstrap's local state. Read the
@@ -46,7 +46,8 @@ State uses OVH S3, except the OVH bootstrap's local state. Read the
 ## Root rules
 
 Group resources by provider, failure scope, and apply cadence, rather than type.
-Give a new PVE server a root named after it. Restrict `bootstrap/ovh/` to the
+Give a new PVE server a root named after it, and its own
+[range of guest IDs](../docs/pve-guest-ids.md). Restrict `bootstrap/ovh/` to the
 state backend.
 
 - Use `variables.tf` for root-wide inputs. Split larger contracts into

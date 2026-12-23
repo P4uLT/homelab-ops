@@ -1,66 +1,90 @@
 # Template for jarvis.local.auto.tfvars (git-ignored, mode 600). Tofu
-# loads it in this root. The token comes from the access root, run
-# once: see docs/runbooks/bootstrap-pve-access.md.
+# loads it in this root. Each case below is a commented block: copy one
+# block over the empty map it replaces, then adapt the IDs and the
+# placeholders. ID ranges: docs/pve-guest-ids.md. The token comes from the access root, run once:
+# docs/runbooks/bootstrap-pve-access.md.
+#
+# Contents:
+#  1. Minimal connection: the active lines below.
+#  2. Throwaway LXC.
+#  3. LXC from a pin.
+#  4. LXC with a fixed address, VLAN, mount points, Docker nesting.
+#  5. VM from a golden pin: clone or iso, then qemu.
+#  6. VM from an existing template_id.
+#  7. VM from a raw vendor cloud disk.
+#  8. Appliance such as Home Assistant OS.
+#  9. Protected guest.
+# 10. Removing a guest.
+# 11. Source template 9000.
+#
+# terraform/README.md carries the image source table, the hardware
+# defaults, and the deletion procedure. This file links to it instead of
+# copying it.
 
+# 1. Minimal connection. The root needs the endpoint and the token. The
+# empty maps plan a clean root: no workload, no image.
 pve_endpoint  = "https://<node-address>:8006/"
 pve_api_token = "terraform-prov@pve!tf=<secret>"
 
-# Required only when Terraform imports a VM disk through SSH.
+# Required only when a workload imports a VM disk through SSH: a managed
+# download or iso content. Load a dedicated key into ssh-agent.
 # pve_ssh_username = "<node-ssh-login>"
 
 # The state passphrase comes from .env.tf as TF_VAR_state_passphrase.
 # Don't put it in this file.
 
-# LXC workloads are keyed by hostname.
-# The template is the full Packer volid.
-# Keep one lxc_workloads block enabled at a time.
-lxc_workloads = {
-  example = {
-    id       = 1000
-    template = "NAS:vztmpl/<artifact>"
-  }
-}
+# Replace an empty map with a case block. One workload per entry.
+lxc_workloads = {}
+vm_workloads  = {}
+vm_images     = {}
 
-# The container guard prevent_destroy defaults to true. A deliberate
-# replacement sets it false in the entry. An entry that enabled protection
-# must disable it by an apply before the replacement plan.
-
-# Common LXC resource settings.
+# 2. Throwaway LXC. Needs a golden LXC archive on the node and its full
+# volid. The guard stays off, so this container is disposable. A removal
+# destroys the container and every volume it owns.
 # lxc_workloads = {
-#   docker = {
-#     id          = 1001
-#     template    = "NAS:vztmpl/<artifact>"
-#     description = "Docker services"
-#     tags        = ["terraform", "docker"]
-#     cpu         = 2
-#     ram         = 4096
-#     swap        = 1024
-#     disk        = 32
-#     started     = true
-#     start_on_boot = true
+#   throwaway = {
+#     id              = 8000
+#     template        = "NAS:vztmpl/<artifact>"
+#     prevent_destroy = false
 #   }
 # }
 
-# DHCP is the default. Set ipv4 only when this workload needs a fixed address.
-# Keep real addresses in this git-ignored file.
+# 3. LXC from a pin. Needs a pin in images.auto.tfvars, builder "lxc",
+# and a registered artifact on this node. For example:
+#   image_pins = {
+#     debian-13-base = {
+#       image_id = "debian-13-base"
+#       builder  = "lxc"
+#       version  = "<version>"
+#     }
+#   }
+# A pin label must differ from any catalogue label that carries a source:
+# a pin refuses a same-label entry with url, file_name, or template_id. A
+# pin change replaces the container, and a removal destroys it and its
+# volumes.
+# lxc_workloads = {
+#   golden = {
+#     id    = 1011
+#     image = "debian-13-base"
+#   }
+# }
+
+# 4. LXC with a fixed address, a VLAN, mount points, Docker nesting.
+# Without ipv4, the container uses DHCP. Docker needs nesting, which is on
+# by default; keyctl stays false, since a token can't set it. A mount point
+# volume belongs to the container, so a replacement takes it with it, and
+# a removal destroys the container and its volumes. Size and boot order go
+# here too: cpu, ram (MiB), swap (MiB), disk (GiB), startup. Every field and
+# default: variables.lxc.tf.
 # lxc_workloads = {
 #   fixed = {
-#     id       = 1002
+#     id       = 1012
 #     template = "NAS:vztmpl/<artifact>"
 #     ipv4 = {
 #       address = "<address>/<prefix>"
 #       gateway = "<gateway-address>"
 #     }
-#     mac_address = "<mac-address>"
-#   }
-# }
-
-# VLAN, extra storage, and a read-only mount point.
-# lxc_workloads = {
-#   storage = {
-#     id       = 1003
-#     template = "NAS:vztmpl/<artifact>"
-#     vlan_id  = 123
+#     vlan_id = 123
 #     mountpoints = [
 #       {
 #         volume    = "local-lvm"
@@ -70,7 +94,7 @@ lxc_workloads = {
 #         read_only = false
 #       },
 #       {
-#         volume    = "NAS:subvol-1003-docker"
+#         volume    = "NAS:subvol-1012-docker"
 #         path      = "/srv/backup"
 #         read_only = true
 #       },
@@ -78,196 +102,155 @@ lxc_workloads = {
 #   }
 # }
 
-# Boot order and deletion protection.
-# lxc_workloads = {
-#   protected = {
-#     id         = 1004
-#     template   = "NAS:vztmpl/<artifact>"
-#     protection = true
-#     startup = {
-#       order    = 20
-#       up_delay = 30
+# 5. VM from a golden pin: clone or iso, then qemu. Needs a pin in
+# images.auto.tfvars, a registered artifact, and a cloud-init account per
+# workload. The pin, for example:
+#   image_pins = {
+#     debian-13-golden = {
+#       image_id = "debian-13-base"
+#       builder  = "clone"
+#       version  = "<version>"
 #     }
 #   }
+# A clone or iso pin resolves a template ID; a qemu pin resolves an
+# import file. Keep the pin label distinct from catalogue labels that
+# carry a source. A pin change replaces the workload, so see
+# docs/runbooks/change-workload-image-version.md. A removal destroys the
+# VM and its disks; the image stays.
+# vm_images = {
+#   debian-13-golden = {
+#     bios       = "ovmf"
+#     cloud_init = true
+#     ansible    = true
+#   }
 # }
-
-# Containers that run Docker need nesting. keyctl stays false for token auth.
-# lxc_workloads = {
-#   nested = {
-#     id       = 1005
-#     template = "NAS:vztmpl/<artifact>"
-#     nesting  = true
-#     keyctl   = false
+# vm_workloads = {
+#   golden = {
+#     id    = 1020
+#     image = "debian-13-golden"
+#     initialization = {
+#       username = "<nonroot-account>"
+#       ssh_keys = ["<fleet-ssh-public-key>"]
+#     }
+#     # Hardware settings: README "VM hardware settings". Add cpu, memory,
+#     # disk, agent, network_devices, and efi_disk here when you need them.
 #   }
 # }
 
-# VM images and workloads. A workload references a catalogue image label;
-# the image entry carries firmware and capabilities, the workload keeps the
-# rich hardware settings. Uncomment one vm_images block and one vm_workloads
-# block, then adapt storage and IDs.
-#
-# Image source modes, all inside vm_images:
-# - template_id: an externally owned clone template. No file, no download.
-# - Download pin: url + sha256 + file_name + storage. Proxmox downloads the
-#   image if absent; Terraform adopts the file if present. A managed download
-#   needs the SSH login declared above.
-# - Lookup-only file: file_name + storage without a url. Terraform never
-#   downloads it; a missing file fails the plan. A filename match doesn't
-#   verify contents, so confirm provenance before use.
-#
-# Debian 13 base image: a plain QCOW2 download into import content. The
-# storage must allow the import content type. Import content stores the file
-# as-is, without decompression. The URL is Debian's rolling release path.
-# The SHA256 was verified against cloud.debian.org on 2026-12-20.
+# 6. VM from an existing template_id. Needs an externally owned template
+# on the node. No file and no download. A removal destroys the VM; the
+# external template is untouched.
 # vm_images = {
-#   debian-13-base = {
+#   external = { template_id = 950 }
+# }
+# vm_workloads = {
+#   external = {
+#     id    = 1022
+#     image = "external"
+#   }
+# }
+
+# 7. VM from a raw vendor cloud disk. Needs import content on the storage,
+# pve_ssh_username, and an ssh-agent key. The generic cloud disk ships no
+# guest agent, so the workload turns the agent off. Left on, the module
+# waits for an agent IPv4 that never arrives. This disk carries none of
+# the golden image policy, and Ansible doesn't manage the VM here.
+# A removal destroys the VM. Removing this entry, which pins a url,
+# deletes the downloaded file on the node.
+# vm_images = {
+#   debian-13-generic-cloud = {
 #     storage      = "<import-enabled-storage>"
 #     file_name    = "debian-13-generic-amd64.qcow2"
 #     content_type = "import"
 #     url          = "https://cloud.debian.org/images/cloud/trixie/latest/debian-13-generic-amd64.qcow2"
-#     sha256       = "92a8719093c4412930e76414d0a45cda31015dad9a655654a7b30e5aa59ac745"
+#     sha256       = "<sha256-debian-publishes-for-this-url>"
 #     cloud_init   = true
-#     ansible      = true
-#     bios         = "ovmf"
+#     ansible      = false
 #   }
 # }
-#
-# A cloud-init image needs an account and keys per workload. DHCP is the
-# default; set ipv4 only when this workload needs a fixed address.
 # vm_workloads = {
-#   debian-base = {
-#     id    = 1002
-#     image = "debian-13-base"
+#   raw = {
+#     id    = 8001
+#     image = "debian-13-generic-cloud"
 #     initialization = {
-#       username = "admin"
+#       username = "<nonroot-account>"
 #       ssh_keys = ["<fleet-ssh-public-key>"]
 #     }
+#     agent           = { enabled = false }
+#     protection      = false
+#     prevent_destroy = false
 #   }
 # }
-#
-# ISO content download: a compressed archive decompressed on arrival, stored
-# under a versioned QCOW2.IMG name.
+
+# 8. Appliance such as Home Assistant OS. Needs iso content on the
+# storage, pve_ssh_username, and the publisher checksum. PVE decompresses
+# the archive on arrival. An appliance has no cloud-init drive, so it
+# takes no initialization block. A removal destroys the VM; removing the
+# image entry deletes the downloaded file.
 # vm_images = {
 #   haos = {
-#     storage   = "<ISO-enabled-storage>"
+#     storage   = "<iso-enabled-storage>"
 #     file_name = "haos_ova-18.3.qcow2.img"
 #     url       = "https://github.com/home-assistant/operating-system/releases/download/18.3/haos_ova-18.3.qcow2.xz"
-#     sha256    = "fae6a728768cc10aff60d4820bfcd40d64cd77fab82c8bd92af13b3d9d414090"
+#     sha256    = "<publisher-sha256>"
 #   }
 # }
-#
-# Lookup-only file or external template:
-# vm_images = {
-#   haos   = { file_name = "haos_ova-18.3.qcow2.img", storage = "<ISO-enabled-storage>" }
-#   golden = { template_id = 9000 }
-# }
-#
-# A declared download owns its lifecycle, not the workloads that reference it:
-# removing a vm_workloads entry leaves the image in place. To delete a pinned
-# image, remove its pin; Terraform then deletes the file in Proxmox. To
-# transfer a managed image to lookup-only ownership, first remove its resource
-# from state without destroying the file. Don't just move its catalogue entry.
-#
-# VM protection and prevent_destroy both default to true. For replacement or
-# removal, set both false and apply before changing the entry. Review each
-# plan and get owner approval before host contact.
-
-# Common VM overrides. LXC scalar settings above don't change.
 # vm_workloads = {
 #   home-assistant = {
-#     id                  = 1001
+#     id                  = 1024
 #     image               = "haos"
-#     description         = "Home Assistant OS"
-#     tags                = ["terraform", "haos"]
 #     bios                = "ovmf"
-#     machine             = null
-#     boot_order          = ["scsi0"]
-#     scsi_hardware       = "virtio-scsi-single"
-#     hotplug             = ["disk", "network", "usb"]
-#     os_type             = "l26"
-#     started             = true
-#     start_on_boot       = true
+#     disk                = { size = 128 }
+#     memory              = { dedicated = 8192 }
 #     protection          = true
 #     prevent_destroy     = true
 #     reboot_after_update = true
-#     cpu = {
-#       cores      = 4
-#       sockets    = 1
-#       type       = "qemu64"
-#       hotplugged = 0
-#       numa       = false
-#     }
-#     memory = {
-#       dedicated = 8192
-#       floating  = 0
-#       shared    = 0
-#     }
-#     # Add memory hotplug only with cpu.numa = true and guest support.
-#     disk = {
-#       size      = 128
-#       interface = "scsi0"
-#       # Optional tuning: file_format, cache, backup, discard, iothread, ssd, queues.
-#       # datastore_id = "<storage>"
-#     }
-#     agent = {
-#       enabled = true
-#       type    = "virtio"
-#       timeout = "15m"
-#       trim    = false
-#       # wait_for_ip = { ipv4 = true }
-#     }
-#     network_devices = [
-#       {
-#         model       = "virtio"
-#         vlan_id     = 123
-#         mac_address = "<mac-address>"
-#         firewall    = false
-#         # Optional: bridge, disconnected, queues, mtu, rate_limit.
-#       },
-#     ]
-#     efi_disk = {
-#       enabled           = true
-#       type              = "4m"
-#       pre_enrolled_keys = false
-#       # datastore_id = "<storage>"
-#       # file_format  = "raw"
-#     }
-#     # Optional display. Omit it to keep provider defaults.
-#     # vga = { type = "std", memory = 16 }
-#     timeouts = {
-#       create      = 1800
-#       migrate     = 1800
-#       reboot      = 1800
-#       shutdown_vm = 1800
-#       start_vm    = 1800
-#       stop_vm     = 300
-#     }
-#     startup = {
-#       order    = 30
-#       up_delay = 30
-#     }
-#     additional_disks = [
-#       {
-#         interface    = "scsi1"
-#         datastore_id = "local-lvm"
-#         size         = 128
-#         backup       = true
-#         discard      = "on"
-#         iothread     = true
-#       },
-#       # Or attach an existing image instead of creating a blank disk.
-#       # {
-#       #   interface = "scsi2"
-#       #   file_id   = "local:iso/data.qcow2.img"
-#       # },
-#     ]
 #   }
 # }
 
-# The source templates (vm_templates in images.auto.tfvars) need a cloud-init
-# account for their drives. A workload clone never uses it: the builder that
-# clones a template writes its own account into the clone.
+# 9. Protected guest. prevent_destroy makes OpenTofu refuse a plan that
+# destroys or replaces the guest. It's on by default for every guest.
+# protection makes PVE refuse the deletion. A VM has it by default, so it
+# needs no line here. A container needs the line below. See
+# terraform/README.md "Workload deletion protection".
+# lxc_workloads = {
+#   protected-ct = {
+#     id         = 1030
+#     template   = "NAS:vztmpl/<artifact>"
+#     protection = true
+#   }
+# }
+
+# 10. Removing a guest. Order matters. Removing the entry first fails at
+# plan: OpenTofu can't read prevent_destroy once the entry is gone, and it
+# answers "Invalid value for prevent_destroy". The steps, from
+# terraform/README.md "Workload deletion protection":
+# 1. Keep the entry and set prevent_destroy = false. If protection is on,
+#    set it to false too, then apply. It's on by default for a VM, off for a
+#    container.
+# 2. Plan and apply a targeted destroy with the entry still present:
+#    -destroy -target='module.workload["<entry>"]' or module.vm.
+# 3. Remove the entry only after the destroy succeeds.
+# A removal destroys the guest and every volume it owns.
+
+# 11. Source template 9000. It lives in two files. images.auto.tfvars,
+# committed, takes the pin and the template entry. This git-ignored file
+# takes the cloud-init account for the template drives. A workload clone
+# never uses that account: its builder writes its own into the clone.
+# images.auto.tfvars:
+#   image_pins = {
+#     debian-13-source = {
+#       image_id = "debian-13-base"
+#       builder  = "qemu"
+#       version  = "<version>"
+#     }
+#   }
+#   vm_templates = {
+#     debian-13-source = { id = 9000, image = "debian-13-source" }
+#   }
+# This file:
 # vm_template_initialization = {
 #   username = "<nonroot-account>"
 #   ssh_keys = ["<public-key>"]
 # }
+# See docs/runbooks/create-pve-vm-template.md.
