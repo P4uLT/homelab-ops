@@ -43,6 +43,20 @@ run "root_preserves_typed_defaults" {
   }
 }
 
+run "root_preserves_the_container_guard_default" {
+  command = plan
+  plan_options {
+    target = [local_file.ansible_inventory]
+  }
+  variables {
+    lxc_workloads = { fixture-container = { id = 1001, template = "NAS:vztmpl/fixture.tar.zst" } }
+  }
+  assert {
+    condition     = var.lxc_workloads["fixture-container"].prevent_destroy
+    error_message = "The root must keep the container guard on when the entry omits it."
+  }
+}
+
 run "root_accepts_typed_overrides" {
   command = plan
   plan_options {

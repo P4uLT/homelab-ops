@@ -4,7 +4,7 @@ variables {
   node     = "fixture"
   id       = 1000
   hostname = "fixture"
-  template = "NAS:vztmpl/fixture.tar.zst"
+  template = "fixture-store:vztmpl/fixture.tar.zst"
   storage  = "local-lvm"
   bridge   = "vmbr0"
 }

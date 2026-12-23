@@ -36,8 +36,15 @@ variable "protection" {
   default     = false
 }
 
+variable "prevent_destroy" {
+  description = "Reject plans that destroy or replace the container. Set false for a deliberate replacement or removal."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
 variable "template" {
-  description = "Golden image the container instantiates, as a full volid. Example: NAS:vztmpl/debian-13-standard-base-docker_13.6-1_amd64.tar.zst."
+  description = "Golden image the container instantiates, as a full volid. Example: local:vztmpl/debian-13-standard_13.6-1_amd64.tar.zst."
   type        = string
 }
 

@@ -20,6 +20,52 @@ locals {
   download_vm_images = {
     for label, image in var.vm_images : label => image if image.url != null
   }
+
+  # The committed build registry maps each pinned image version to its
+  # artifact on a node. It sits at the Packer images root, three directories
+  # above this root. The image_registry variable overrides it for tests.
+  image_registry = var.image_registry != null ? var.image_registry : jsondecode(file("${path.root}/../../../packer/images/registry.json"))
+
+  # Each pin's registry entry, keyed by pin label. A missing image_id,
+  # builder, or version level makes the entry null: try() catches the index
+  # error, and the checks turn it into a named error.
+  pin_entries = {
+    for label, pin in var.image_pins : label => try(
+      local.image_registry[pin.image_id][pin.builder][pin.version],
+      null
+    )
+  }
+
+  # The artifact each pin resolves to on this node, null when the entry is
+  # missing or holds no artifact for this node.
+  pin_node_artifacts = {
+    for label, entry in local.pin_entries : label => entry == null ? null : try(entry.artifacts[local.node], null)
+  }
+
+  # The sources a resolved pin offers, by the builder that produced it: a
+  # template ID for clone and iso, an import file ID for qemu, an archive
+  # volid for lxc. A malformed artifact stays null; a check names it.
+  pinned_template_sources = {
+    for label, artifact in local.pin_node_artifacts : label => try(artifact.template_id, null)
+    if local.pin_node_artifacts[label] != null && contains(["clone", "iso"], var.image_pins[label].builder)
+  }
+  pinned_file_sources = {
+    for label, artifact in local.pin_node_artifacts : label => try("${artifact.storage}:import/${artifact.file_name}", null)
+    if local.pin_node_artifacts[label] != null && var.image_pins[label].builder == "qemu"
+  }
+  pinned_archive_sources = {
+    for label, artifact in local.pin_node_artifacts : label => try("${artifact.storage}:vztmpl/${artifact.file_name}", null)
+    if local.pin_node_artifacts[label] != null && var.image_pins[label].builder == "lxc"
+  }
+
+  # The volid each LXC workload clones: its own template, or its pin's
+  # archive on this node. Null means the pin didn't resolve; a check names
+  # the reason, and the workload stays out of the module plan.
+  lxc_workload_templates = {
+    for name, workload in var.lxc_workloads : name =>
+    workload.template != null ? workload.template : try(local.pinned_archive_sources[workload.image], null)
+  }
+
   external_vm_images = {
     for label, image in var.vm_images : label => image
     if image.file_name != null && image.url == null &&
@@ -33,11 +79,17 @@ locals {
     for label, image in local.download_vm_images :
     label => "${image.storage}:${image.content_type}/${image.file_name}"
   }
+  # A version pin replaces the catalogue's direct source with the registry
+  # artifact: a template ID for clone and iso, an import file for qemu.
   resolved_vm_images = {
     for label, image in var.vm_images : label => merge(image, {
-      file_id = lookup(local.download_vm_image_file_ids, label, lookup(local.existing_vm_image_file_ids, label, null))
+      template_id = image.template_id != null ? image.template_id : lookup(local.pinned_template_sources, label, null),
+      version     = contains(keys(var.image_pins), label) ? var.image_pins[label].version : null,
+      file_id     = lookup(local.pinned_file_sources, label, lookup(local.download_vm_image_file_ids, label, lookup(local.existing_vm_image_file_ids, label, null)))
     })
     if image.template_id != null ||
+    lookup(local.pinned_template_sources, label, null) != null ||
+    lookup(local.pinned_file_sources, label, null) != null ||
     contains(keys(local.download_vm_images), label) ||
     contains(keys(local.existing_vm_image_file_ids), label)
   }
@@ -54,4 +106,37 @@ locals {
     [for workload in values(var.lxc_workloads) : workload.id],
     [for workload in values(var.vm_workloads) : workload.id],
   )
+
+  # The pins whose registry entry is missing: an unknown image, builder, or
+  # version. The checks name each one.
+  unknown_version_pins = [
+    for label, pin in var.image_pins : "${pin.image_id} ${pin.builder} ${pin.version}"
+    if local.pin_entries[label] == null
+  ]
+
+  # The pins whose entry exists but holds no artifact for this node.
+  missing_node_pins = [
+    for label, pin in var.image_pins : "${pin.image_id} ${pin.version}"
+    if local.pin_entries[label] != null && local.pin_node_artifacts[label] == null
+  ]
+
+  # The artifacts that miss the fields their builder produces.
+  malformed_pin_artifacts = [
+    for label, artifact in local.pin_node_artifacts : label
+    if artifact != null && (
+      contains(["clone", "iso"], var.image_pins[label].builder) ?
+      try(artifact.template_id, null) == null :
+      try("${artifact.storage}:${artifact.file_name}", null) == null
+    )
+  ]
+
+  # The datastores a resolved qemu pin needs: its artifact's storage holds
+  # the import file.
+  pinned_vm_file_images = {
+    for label, artifact in local.pin_node_artifacts : label => {
+      storage      = try(artifact.storage, null)
+      content_type = "import"
+    }
+    if local.pin_node_artifacts[label] != null && var.image_pins[label].builder == "qemu"
+  }
 }

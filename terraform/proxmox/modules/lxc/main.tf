@@ -93,4 +93,8 @@ resource "proxmox_virtual_environment_container" "this" {
   wait_for_ip {
     ipv4 = var.wait_for_ipv4
   }
+
+  lifecycle {
+    prevent_destroy = var.prevent_destroy
+  }
 }

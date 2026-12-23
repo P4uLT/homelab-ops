@@ -125,9 +125,9 @@ variable "vm_workloads" {
   validation {
     condition = alltrue([
       for workload in values(var.vm_workloads) :
-      workload.id == floor(workload.id) && workload.id >= 1000 && workload.id <= 999999999
+      workload.id == floor(workload.id) && workload.id >= 1000 && workload.id <= 8999
     ])
-    error_message = "VM IDs must be integers from 1000 to 999999999."
+    error_message = "VM IDs must be integers from 1000 to 8999: published templates take 9000 to 9099, build guests and test clones 9900 to 9999."
   }
 
   validation {
@@ -135,7 +135,10 @@ variable "vm_workloads" {
       for workload in values(var.vm_workloads) :
       try(
         var.vm_images[workload.image].url != null ||
-        (var.vm_images[workload.image].template_id == null &&
+        # A version pin resolves to a template or an import file: neither
+        # needs the SSH disk import.
+        (!contains(keys(var.image_pins), workload.image) &&
+          var.vm_images[workload.image].template_id == null &&
         var.vm_images[workload.image].content_type == "iso") ||
         anytrue([for disk in workload.additional_disks : disk.file_id != null]),
         false

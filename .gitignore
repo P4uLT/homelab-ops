@@ -34,6 +34,8 @@ terraform/*/modules/**/.terraform.lock.hcl
 *.tfplan
 *.tfvars
 !*.tfvars.example
+# One committed, non-sensitive version-pin file per root.
+!terraform/proxmox/jarvis/images.auto.tfvars
 
 # Downloaded vendor content. Keep the empty paths visible.
 ansible/roles/vendors/*
