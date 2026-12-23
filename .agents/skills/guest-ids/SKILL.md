@@ -5,58 +5,68 @@ description: Picks, checks, or changes the numeric ID (VMID) of a Proxmox VE gue
 
 # PVE guest IDs
 
-- **In scope:** the numeric ID of a PVE guest in an OpenTofu root, and
-  the deletion guards tied to it.
-- **Out of scope:** build guests and test clones, which Packer and the
-  release tasks number. Also guest names, addresses, and VLANs.
+Read [Proxmox VE guest IDs](../../../docs/pve-guest-ids.md) before you
+propose a number. It holds the ranges. This skill holds the method, and
+doesn't repeat them.
 
-## Read the page first
+Then follow one path:
 
-The ranges live on
-[Proxmox VE guest IDs](../../../docs/pve-guest-ids.md), and only there.
-Read it before you propose a number. A copy here would drift, so this
-skill carries the method alone.
+- **New guest:** [Pick an ID](#pick-an-id).
+- **Existing guest:** [Change an ID](#change-an-id). It destroys the guest.
 
 ## Pick an ID
 
-1. Decide whether the guest is lasting or throwaway. That picks the
-   range. If the request doesn't say, ask.
-2. Take the lowest free number of that range. The repository isn't the
-   list. OpenTofu doesn't see a guest it didn't create. The real IDs sit
-   in a git-ignored `*.local.auto.tfvars` file you must not open. Say
-   what you can't see, then ask the owner for the guest list, or for
-   approval to read it on the node.
-3. Don't invent a purpose for an unassigned range. Ask the owner.
-4. Don't reuse the ID of a deleted guest while its backups exist. PVE
-   files backups by ID.
-5. A clean plan doesn't validate the ID. Most ranges are a convention
-   that no check enforces.
+1. Pick the range from the guest's purpose: lasting, throwaway, or
+   template. If the request doesn't say, ask. If the range is unassigned,
+   ask the owner for its purpose.
+2. Get the list of used IDs from the owner, or ask for approval to read it
+   on the node. The repository can't give it: OpenTofu doesn't see guests
+   created by hand, and the real IDs sit in a git-ignored
+   `*.local.auto.tfvars` file. Don't open that file.
+3. For a template, also read the spent IDs in
+   [the Packer README](../../../packer/README.md).
+4. Take the lowest free number. Skip the ID of a deleted guest while its
+   backups exist.
+5. Set the deletion guards beside `id`, at the top level of the workload
+   entry. Inside a nested block such as `ipv4 = { }`, OpenTofu ignores them
+   without a message.
+   - Lasting guest: keep the defaults.
+   - Throwaway container: `prevent_destroy = false`.
+   - Throwaway VM: `prevent_destroy = false` and `protection = false`.
 
-## Deletion guards
+If step 2 gives no list, propose the number as unconfirmed. A clean plan
+doesn't confirm it: most ranges are a convention that no check enforces.
 
-`prevent_destroy` sits beside `id` in the workload entry. OpenTofu
-ignores it inside a nested block such as `ipv4 = { }`, without a
-message. A throwaway guest sets it to `false`, and a VM also sets
-`protection = false`. A lasting guest keeps the defaults. See
-[Workload deletion protection](../../../terraform/README.md#workload-deletion-protection).
+## Change an ID
 
-## Changing an ID isn't an edit
+A new `id` replaces the guest. OpenTofu destroys the old one with its disks,
+and the data is lost. Get owner approval before the plan, which reads the
+node, and again before the apply.
 
-Changing `id` replaces the guest. OpenTofu destroys the old one with its
-disks, then creates a new one. The data is lost.
-
-- Throwaway guest: change `id`, plan, and say what the plan destroys.
-  The apply needs owner approval.
-- Lasting guest: keep the ID, even outside its range. The default
-  `prevent_destroy` refuses the change, on purpose. For a real move,
-  follow
+- **Lasting guest:** keep the ID, even outside its range. Leave
+  `prevent_destroy` on: it refuses the change on purpose. If the owner
+  insists on a move, follow
   [Change a workload's image version](../../../docs/runbooks/change-workload-image-version.md).
+- **Throwaway guest:**
+  1. Pick the new ID with the steps above.
+  2. Check the guards. If `protection` is on, follow
+     [Workload deletion protection](../../../terraform/README.md#workload-deletion-protection)
+     first.
+  3. Change `id`, then plan.
+  4. Compare the plan with the request. Stop if it destroys anything other
+     than this guest and its disks.
+  5. Report what the plan destroys, then ask for approval to apply.
 
-## The answer
+## Answer format
 
-State the ID, its range, and why the range fits. State what you checked
-and what you couldn't see. For a change, open with what gets destroyed,
-before the edit itself.
+For a change, open with what gets destroyed. Then give these four lines:
 
-In a committed example, keep the placeholder style of the `.example`
-template. A real address, account, or secret in a public file is a leak.
+```text
+ID: 8003
+Range: throwaway guests. You plan to delete this VM after the trial.
+Checked: the guest list you pasted. 8000 to 8002 are taken.
+Not checked: backups of a deleted guest 8003.
+```
+
+In a committed file, use the placeholders of the `.example` template. A real
+address, account, or secret there is a leak.

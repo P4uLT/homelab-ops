@@ -45,8 +45,8 @@ A throwaway guest sets `prevent_destroy = false`, and a VM also sets
 Changing `id` replaces the guest: OpenTofu destroys the old one with its disks,
 then creates a new one from its image. The data is lost.
 
-- For a throwaway guest, change `id` and read the plan. Apply it after owner
-  approval.
+- For a throwaway guest, get owner approval before the plan, which reads the
+  node. Change `id`, then read the plan. Get a separate approval to apply it.
 - For a lasting guest, keep the ID, even outside its range. The default
   `prevent_destroy` refuses the change. If you must move it, follow
   [Change a workload's image version](runbooks/change-workload-image-version.md)
