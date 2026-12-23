@@ -14,8 +14,7 @@ onboarding, storage changes, and builds. Check mode can also change the node.
 2. Store `ansible_host` in the node group's `secrets.sops.yaml` file.
    The account comes from `group_vars/all`, and its `sudo` takes no
    password.
-3. Store the shared PVE host-plane variables (the storages and the
-   non-Terraform users) in
+3. Store the shared PVE host-plane variables (the storages) in
    `ansible/inventory/servers/group_vars/grp_servers_proxmox/secrets.sops.yaml`.
 
 ## SSH access
@@ -45,7 +44,7 @@ In the commands of this page, replace `NODE` with the inventory name.
 
 Onboarding creates the fleet account using the node's initial login identity.
 It verifies access and privilege escalation before disabling password login.
-This is separate from the node-specific users created below and requires owner approval.
+This requires owner approval.
 
 1. Check the console. A node needs the PVE console or a management card,
    reachable and tested: the run ends by closing password login.
@@ -81,20 +80,15 @@ node, run "Onboard the machine" above first. The fleet login doesn't exist
 until onboarding creates it. On a node that already holds the fleet account,
 the order doesn't matter.
 
-`pve_users` is empty, so this section creates nobody. The first
-convergence upgrades the whole node, because it adds a repository.
-Reboot it if the running kernel isn't the newest one. Later, upgrade
-on request only:
-
-```sh
-task ansible:converge HOST=<node> -- -e pve_run_system_upgrades=true
-```
-
-`pve_run_proxmox_upgrades` alone upgrades four packages, not the node.
+The first convergence upgrades the whole node, because it adds a
+repository.
 
 1. Run the local checks: `task verify`.
-2. Preview the changes: `task ansible:converge-check HOST=<node>`. Set
-   `HOST=grp_servers_proxmox` only when you intend to target every PVE node.
+2. Preview the changes: `task ansible:converge-check HOST=NODE`. Set
+   `HOST=grp_servers_proxmox` only when you intend to target every PVE
+   node. The preview is for a node that has already converged: check
+   mode can't install `python3-debian`, and the next task needs it. A
+   new node skips it.
 3. Converge without storages:
 
    ```sh
@@ -110,14 +104,26 @@ task ansible:converge HOST=<node> -- -e pve_run_system_upgrades=true
    `terraform/bootstrap/pve/jarvis/`. See
    [Bootstrap the PVE access of the Terraform roots](bootstrap-pve-access.md).
 
-4. Prove the Terraform token by planning the node's workload root. Jarvis uses
+4. Reboot if the running kernel isn't the newest one. Compare
+   `uname -r` with the newest kernel in `/boot`, and reboot if they
+   differ.
+
+5. Prove the Terraform token by planning the node's workload root. Jarvis uses
    `task tf:proxmox-jarvis-plan`. Add a matching task for each new root.
+
+Later, upgrade on request only:
+
+```sh
+task ansible:converge HOST=NODE -- -e pve_run_system_upgrades=true
+```
+
+`pve_run_proxmox_upgrades` alone upgrades four packages, not the node.
 
 ## Storages
 
 1. Create the NAS NFS export `/export/Proxmox` and allow the node IP.
 2. Check `pve_storages` in the shared group secrets (`task sops:decrypt -- ...`).
-3. With owner approval, apply `task ansible:converge HOST=<node>`.
+3. With owner approval, apply `task ansible:converge HOST=NODE`.
 4. Check Datacenter → Storage in the PVE UI.
 
 ## Golden images
@@ -130,7 +136,7 @@ Adding another node needs approved public and private node files.
    mode 600.
 3. Follow [Build and qualify the golden images](build-base-image.md) to
    select sources, get approval for the build scope, qualify, register,
-   and retain the release. Use `task packer:build-all HOST=<node>` only
+   and retain the release. Use `task packer:build-all HOST=NODE` only
    for the approved development scope.
 
 ## Remove reviewed logs
