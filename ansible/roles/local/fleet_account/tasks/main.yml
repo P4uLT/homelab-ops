@@ -38,4 +38,6 @@
     state: present
     exclusive: true
   loop: "{{ fleet_account_users }}"
+  loop_control:
+    label: "{{ item.name }}"
   when: fleet_account_exclusive_keys
