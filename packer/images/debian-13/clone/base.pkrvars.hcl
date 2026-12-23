@@ -1,0 +1,10 @@
+image_id           = "debian-13-base"
+builder            = "clone"
+version            = "2026.12.23.0"
+source_template_id = 9000
+build_vmid         = 9005
+guest_memory       = 2048
+guest_cores        = 2
+guest_cpu_type     = "x86-64-v2-AES"
+ansible_limit      = "builder-clone-base"
+build_user         = "admin"
