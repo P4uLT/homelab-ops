@@ -52,3 +52,6 @@ packer/hosts/*.local.pkrvars.hcl
 
 # Packer build records
 packer/manifests/
+
+# qemu build output: the built disk image stays local
+packer/builds/
