@@ -2,3 +2,7 @@
 # Cache lifetime in seconds for the sudo prerequisite install. Zero forces a
 # refresh, which onboarding needs after removing the enterprise repositories.
 fleet_account_cache_valid_time: 3600
+
+# Prune undeclared keys only when a caller turns this on. Image builds keep
+# the default off so Packer's temporary key survives.
+fleet_account_exclusive_keys: false

@@ -56,7 +56,12 @@ the repository. It's the revocation list for rotation and device loss.
 
 ## Rotation
 
-Rotate keys after device loss, departure, or suspected leaks.
+Rotate keys after device loss, departure, or suspected leaks. To rotate a
+server account, add the new key in the inventory and apply. Log in with the
+new key. Then remove the old key and apply again. The server play prunes
+undeclared keys, so the old key stops working. Images need a rebuild to
+pick up the change. Their builds keep foreign keys, including Packer's
+temporary key.
 Rotate the PVE operator password outside Ansible: the role creates accounts
 without changing existing passwords.
 

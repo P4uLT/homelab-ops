@@ -12,3 +12,7 @@ argument_specs:
         type: int
         description: Cache lifetime in seconds for the sudo prerequisite install. Zero forces a refresh.
         default: 3600
+      fleet_account_exclusive_keys:
+        type: bool
+        description: Remove keys the inventory no longer declares for each account. Keep off for image builds.
+        default: false
