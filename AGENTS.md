@@ -182,5 +182,6 @@ bare metal. Use `host` only when the system type is unknown.
 - `docs/writing.md`: the writing rules, the tooling, and each rule's source.
 - `terraform/BACKEND.md`: Terraform state design and recovery.
 - `.agents/skills/docs-sync`: documentation updates and concise prose.
+- `.agents/skills/identity-separation`: which layer may carry this homelab's identity.
 - `.agents/skills/ansible-layout`: where a play, a layer, or a file belongs.
 - `.agents/skills/ansible-roles`: when a local role earns its directory.
