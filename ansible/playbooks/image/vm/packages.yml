@@ -1,0 +1,67 @@
+# code: language=ansible
+---
+- name: Set cloud package services
+  hosts: grp_image_builders_vm
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Remove the installer-only packages
+      ansible.builtin.apt:
+        name: "{{ image_vm_absent_packages }}"
+        state: absent
+        purge: true
+
+    - name: Remove the groups of the installer-only packages
+      ansible.builtin.group:
+        name: "{{ item }}"
+        state: absent
+      loop: "{{ image_vm_absent_groups }}"
+
+    # With an HTTPS mirror, the installer copies its own trust roots to
+    # /usr/local. A root that Debian retires would stay trusted there.
+    - name: Remove the trust roots that no package owns
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /usr/local/share/ca-certificates
+        - /etc/ca-certificates.conf.dpkg-old
+
+    - name: Create the empty local trust root directory
+      ansible.builtin.file:
+        path: /usr/local/share/ca-certificates
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    # The package keeps a line that starts with ! for each root it retired.
+    - name: Drop the retired trust roots from the selection
+      ansible.builtin.lineinfile:
+        path: /etc/ca-certificates.conf
+        regexp: '^!'
+        state: absent
+
+    - name: Rebuild the trust store from the package
+      ansible.builtin.command:
+        argv: [update-ca-certificates, --fresh]
+      changed_when: true
+
+    # Finish setup in the bake, rather than at the clone's next full hour.
+    - name: Run apt-listchanges setup once
+      ansible.builtin.systemd_service:
+        name: apt-listchanges.service
+        state: started
+
+    - name: Read the apt-listchanges timer state
+      ansible.builtin.command:
+        argv: [systemctl, show, --property=UnitFileState, --value, apt-listchanges.timer]
+      changed_when: false
+      register: image_vm_listchanges_timer
+
+    - name: Require apt-listchanges setup to disable its timer
+      ansible.builtin.assert:
+        that: image_vm_listchanges_timer.stdout == 'disabled'
+        fail_msg: apt-listchanges.timer is still enabled after image setup.
+        quiet: true

@@ -1,8 +1,9 @@
 ---
 # Population packages. The fleet_account role owns the sudo prerequisite.
-apt_packages:
+image_base_apt_packages:
   - curl
   - ca-certificates
+apt_packages: "{{ image_base_apt_packages }}"
 
 # Keep the container's optional wait unit out of the boot sequence.
 container_service_units:

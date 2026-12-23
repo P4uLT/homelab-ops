@@ -1,0 +1,10 @@
+# code: language=ansible
+---
+- name: Set the VM service policy
+  ansible.builtin.import_playbook: packages.yml
+
+- name: Set the VM boot policy
+  ansible.builtin.import_playbook: boot.yml
+
+- name: Set the VM first-boot policy
+  ansible.builtin.import_playbook: cloud.yml

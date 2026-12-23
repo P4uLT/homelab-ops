@@ -12,3 +12,6 @@
     - name: Seal the image
       ansible.builtin.import_role:
         name: image_finalize
+
+- name: Finish the VM seal
+  ansible.builtin.import_playbook: vm/seal.yml

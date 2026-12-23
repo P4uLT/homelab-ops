@@ -12,3 +12,21 @@
         name: image_bootstrap
       vars:
         image_bootstrap_vmid: "{{ proxmox_vmid | string }}"
+
+    # PVE's ciupgrade default makes the clone's first boot run apt-get
+    # upgrade. The bake needs the lists lock, and DPkg::Lock::Timeout
+    # doesn't cover it. Only the VM builders boot with cloud-init, so
+    # the wait runs there. A missing command fails, and a recoverable
+    # status comes from PVE's old user key, not a bake failure.
+    - name: Wait for the first-boot apt run
+      ansible.builtin.command:
+        argv: [cloud-init, status, --wait]
+      changed_when: false
+      async: 600
+      poll: 15
+      register: first_boot_apt_wait
+      when: "'grp_image_builders_vm' in group_names"
+      failed_when: >-
+        (first_boot_apt_wait.rc | default(1)) not in [0, 2]
+        or ((first_boot_apt_wait.rc | default(1)) == 2
+            and 'status:' not in (first_boot_apt_wait.stdout | default('')))

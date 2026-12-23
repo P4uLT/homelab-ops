@@ -1,0 +1,74 @@
+# code: language=ansible
+---
+- name: Leave a neutral VM identity on disk
+  hosts: grp_image_builders_vm
+  gather_facts: false
+  become: false
+
+  tasks:
+    # First boot sets the clone's real name. Leave no bake name in the image.
+    - name: Set the neutral hostname and loopback names
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "/etc/{{ item }}"
+        owner: root
+        group: root
+        mode: '0644'
+      loop: [hostname, hosts]
+
+    # The build record carries the actual parent of each published image.
+    - name: Remove the upstream image's provenance file
+      ansible.builtin.file:
+        path: /etc/cloud-release
+        state: absent
+
+    # The installer copies its answers to the target, the bake account's name
+    # included. The other builders lack the answer, and debconf returns 10.
+    - name: Forget the bake account in the debconf answers
+      ansible.builtin.command:
+        argv: [debconf-communicate, user-setup-udeb]
+        stdin: unregister passwd/username
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      register: image_vm_bake_answer
+      changed_when: image_vm_bake_answer.rc == 0
+      failed_when: image_vm_bake_answer.rc not in [0, 10]
+
+    # The journal goes back to memory, so the end of the bake isn't recorded.
+    - name: Stop writing the bake journal to disk
+      ansible.builtin.command:
+        argv: [journalctl, --relinquish-var]
+      changed_when: true
+
+    - name: Find the logs and the old answers of the bake
+      ansible.builtin.find:
+        paths: "{{ item.path }}"
+        patterns: "{{ item.patterns }}"
+        excludes: [wtmp, btmp, lastlog]
+        recurse: true
+        hidden: true
+        file_type: file
+      loop:
+        - { path: /var/log, patterns: ['*'] }
+        - { path: /var/cache/debconf, patterns: ['*-old'] }
+      register: image_vm_bake_records
+
+    - name: Find the journal directories of the bake
+      ansible.builtin.find:
+        paths: /var/log/journal
+        file_type: directory
+      register: image_vm_bake_journals
+
+    - name: Remove the bake records
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: >-
+        {{ (image_vm_bake_records.results | map(attribute='files') | flatten
+            + image_vm_bake_journals.files) | map(attribute='path') | list }}
+
+    # systemd doesn't create these files again, so they stay, empty.
+    - name: Empty the login records
+      ansible.builtin.command:
+        argv: [truncate, --no-create, --size=0, /var/log/wtmp, /var/log/btmp, /var/log/lastlog]
+      changed_when: true

@@ -1,0 +1,19 @@
+# code: language=ansible
+---
+- name: Set the Debian cloud first-boot policy
+  hosts: grp_image_builders_vm
+  gather_facts: false
+  become: false
+
+  tasks:
+    - name: Set the Debian cloud defaults
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: '0644'
+      loop:
+        - { src: 01_debian_cloud.cfg, dest: /etc/cloud/cloud.cfg.d/01_debian_cloud.cfg }
+        - { src: 20_no_package_upgrade.cfg, dest: /etc/cloud/cloud.cfg.d/20_no_package_upgrade.cfg }
+        - { src: nsswitch.conf, dest: /etc/nsswitch.conf }

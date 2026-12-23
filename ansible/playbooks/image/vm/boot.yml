@@ -1,0 +1,275 @@
+# code: language=ansible
+---
+- name: Set the Debian cloud boot policy
+  hosts: grp_image_builders_vm
+  gather_facts: false
+  become: false
+
+  vars:
+    image_vm_root_entry: '^\S+[ \t]+/[ \t]+ext4[ \t]+\S+[ \t]+0[ \t]+1[ \t]*$'
+    image_vm_efi_entry: '^\S+[ \t]+/boot/efi[ \t]+vfat[ \t]+\S+[ \t]+0[ \t]+[0-9]+[ \t]*$'
+    image_vm_root_options: rw,discard,errors=remount-ro,x-systemd.growfs
+    image_vm_efi_options: defaults,umask=077
+
+  tasks:
+    - name: Read the kernel metapackage dependency
+      ansible.builtin.command:
+        argv: [dpkg-query, -W, '-f=${Depends}', linux-image-amd64]
+        expand_argument_vars: false
+      changed_when: false
+      register: image_vm_kernel_dependency
+
+    - name: Read the installed package names
+      ansible.builtin.package_facts:
+
+    - name: Extract the versioned kernel dependency
+      ansible.builtin.set_fact:
+        image_vm_kernel_candidates: >-
+          {{ image_vm_kernel_dependency.stdout | regex_findall('linux-image-[0-9][A-Za-z0-9.+-]*') }}
+
+    - name: Require one installed kernel from the metapackage
+      ansible.builtin.assert:
+        that:
+          - image_vm_kernel_candidates | length == 1
+          - image_vm_kernel_candidates[0] in ansible_facts.packages
+        fail_msg: Install the kernel required by linux-image-amd64 before sealing.
+        quiet: true
+
+    - name: Record the required kernel release
+      ansible.builtin.set_fact:
+        image_vm_kernel_release: "{{ image_vm_kernel_candidates[0] | regex_replace('^linux-image-', '') }}"
+
+    - name: Inspect the required kernel and initramfs
+      ansible.builtin.stat:
+        path: "/boot/{{ item }}-{{ image_vm_kernel_release }}"
+      loop: [vmlinuz, initrd.img]
+      register: image_vm_kernel_files
+
+    - name: Require both boot files
+      ansible.builtin.assert:
+        that: image_vm_kernel_files.results | selectattr('stat.exists') | list | length == 2
+        fail_msg: The required kernel or initramfs is missing under /boot.
+        quiet: true
+
+    # Root must be physically last, so that a clone can grow it. The
+    # installer can't set every partition type of the cloud image, so the
+    # types are set here.
+    - name: Read the block device tree
+      ansible.builtin.command: >-
+        lsblk --json --output NAME,PATH,PARTN,PTTYPE,START,PARTTYPENAME,FSTYPE,MOUNTPOINT,PARTUUID
+      changed_when: false
+      register: image_vm_lsblk
+
+    - name: Find the disk that carries the root filesystem
+      ansible.builtin.set_fact:
+        image_vm_disk: "{{ item }}"
+      loop: >-
+        {{ (image_vm_lsblk.stdout | from_json).blockdevices
+           | selectattr('children', 'defined') | list }}
+      when: item.children | selectattr('mountpoint', 'equalto', '/') | list | length == 1
+
+    - name: Identify the three partitions
+      ansible.builtin.set_fact:
+        image_vm_partitions: "{{ image_vm_disk.children | sort(attribute='start') }}"
+        image_vm_root_partition: >-
+          {{ image_vm_disk.children | selectattr('mountpoint', 'equalto', '/') | first | default(none) }}
+        image_vm_efi_partition: >-
+          {{ image_vm_disk.children | selectattr('mountpoint', 'equalto', '/boot/efi') | first | default(none) }}
+        image_vm_bios_partitions: >-
+          {{ image_vm_disk.children
+             | rejectattr('mountpoint', 'equalto', '/')
+             | rejectattr('mountpoint', 'equalto', '/boot/efi') | list }}
+
+    - name: Require a GPT disk with BIOS boot, EFI, and root physically last
+      ansible.builtin.assert:
+        that:
+          - image_vm_disk.pttype == 'gpt'
+          - image_vm_partitions | length == 3
+          - image_vm_bios_partitions | length == 1
+          - image_vm_root_partition != none
+          - image_vm_efi_partition != none
+          - image_vm_bios_partitions[0].start < image_vm_efi_partition.start
+          - image_vm_efi_partition.start < image_vm_root_partition.start
+          - image_vm_root_partition.fstype == 'ext4'
+          - image_vm_efi_partition.fstype == 'vfat'
+          - image_vm_bios_partitions[0].fstype is none
+        fail_msg: >-
+          expected GPT with BIOS boot, EFI vfat, and ext4 root last;
+          got {{ image_vm_partitions | map(attribute='parttypename') | list }}
+        quiet: true
+
+    - name: Set the cloud partition types
+      ansible.builtin.command:
+        argv:
+          - sfdisk
+          - --no-reread
+          - --part-type
+          - "{{ image_vm_disk.path }}"
+          - "{{ item.partition.partn | string }}"
+          - "{{ item.guid }}"
+      loop:
+        - partition: "{{ image_vm_bios_partitions[0] }}"
+          name: BIOS boot
+          guid: 21686148-6449-6e6f-744e-656564454649
+        - partition: "{{ image_vm_efi_partition }}"
+          name: EFI System
+          guid: c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+        - partition: "{{ image_vm_root_partition }}"
+          name: Linux root (x86-64)
+          guid: 4f68bce3-e8cd-4db1-96e7-fbcaf984b709
+      loop_control:
+        label: "{{ item.name }}"
+      when: item.partition.parttypename != item.name
+      changed_when: true
+
+    - name: Set the cloud console and timeout
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}"
+        owner: root
+        group: root
+        mode: '0644'
+      loop:
+        - { src: grub, dest: /etc/default/grub }
+        - { src: 10_cloud.cfg, dest: /etc/default/grub.d/10_cloud.cfg }
+        - { src: 15_timeout.cfg, dest: /etc/default/grub.d/15_timeout.cfg }
+      notify: Update GRUB
+
+    - name: Enable the cloud boot installation flag
+      ansible.builtin.copy:
+        content: ""
+        dest: /etc/grub.d/enable_cloud
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Update GRUB
+
+    - name: Install the cloud boot loader packages
+      ansible.builtin.apt:
+        name:
+          - dosfstools
+          - grub-cloud-amd64
+        state: present
+        install_recommends: false
+
+    # A clone starts with empty UEFI variables, so it needs the removable path.
+    - name: Inspect the installed boot loaders
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /boot/efi/EFI/BOOT/BOOTX64.EFI
+        - /boot/efi/EFI/debian/grubx64.efi
+        - /boot/grub/i386-pc/core.img
+      register: image_vm_boot_loaders
+
+    - name: Require the UEFI loaders and the BIOS core image
+      ansible.builtin.assert:
+        that: >-
+          image_vm_boot_loaders.results | selectattr('stat.exists')
+          | selectattr('stat.isreg') | list | length == 3
+        fail_msg: >-
+          missing boot loader: {{ image_vm_boot_loaders.results
+          | map(attribute='item') | zip(image_vm_boot_loaders.results
+          | map(attribute='stat.exists')) | list }}
+        quiet: true
+
+    - name: Set the cloud module blacklist
+      ansible.builtin.copy:
+        src: blacklist.conf
+        dest: /etc/modprobe.d/blacklist.conf
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Update the required initramfs
+
+    - name: Drop the installer display module override
+      ansible.builtin.lineinfile:
+        path: /etc/initramfs-tools/modules
+        regexp: '^bochs$'
+        state: absent
+      notify: Update the required initramfs
+
+    - name: Drop the installer resume override
+      ansible.builtin.file:
+        path: /etc/initramfs-tools/conf.d/resume
+        state: absent
+      notify: Update the required initramfs
+
+    - name: Read the filesystem table
+      ansible.builtin.slurp:
+        src: /etc/fstab
+      register: image_vm_fstab
+
+    - name: Require one ext4 root entry and one EFI entry
+      ansible.builtin.assert:
+        that:
+          - image_vm_fstab.content | b64decode | regex_findall(image_vm_root_entry, multiline=True) | length == 1
+          - image_vm_fstab.content | b64decode | regex_findall(image_vm_efi_entry, multiline=True) | length == 1
+        fail_msg: Expected one ext4 root entry and one vfat /boot/efi entry in /etc/fstab.
+        quiet: true
+
+    - name: Set the root entry to its PARTUUID and cloud mount options
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: "{{ image_vm_root_entry }}"
+        replace: >-
+          PARTUUID={{ image_vm_root_partition.partuuid }} / ext4
+          {{ image_vm_root_options }} 0 1
+
+    - name: Set the EFI entry to its PARTUUID and cloud mount options
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: "{{ image_vm_efi_entry }}"
+        replace: >-
+          PARTUUID={{ image_vm_efi_partition.partuuid }} /boot/efi vfat
+          {{ image_vm_efi_options }} 0 2
+
+    - name: Drop the installer optical drive mount
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^\S+[ \t]+/media/cdrom0[ \t]+'
+        state: absent
+
+    - name: Apply boot file changes before rebooting
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the running kernel release
+      ansible.builtin.command:
+        argv: [uname, -r]
+      changed_when: false
+      register: image_vm_running_kernel
+
+    # The bake account still works here. The next play closes password login.
+    - name: Reboot into the required kernel if it changed
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+      when: image_vm_running_kernel.stdout != image_vm_kernel_release
+
+    - name: Verify the running kernel before removing other versions
+      ansible.builtin.command:
+        argv: [uname, -r]
+      register: image_vm_booted_kernel
+      changed_when: false
+      failed_when: image_vm_booted_kernel.rc != 0 or image_vm_booted_kernel.stdout != image_vm_kernel_release
+
+    - name: Purge only superseded versioned kernel packages
+      ansible.builtin.apt:
+        name: "{{ image_vm_old_kernels }}"
+        state: absent
+        purge: true
+      when: image_vm_old_kernels | length > 0
+      vars:
+        image_vm_old_kernels: >-
+          {{ ansible_facts.packages.keys() | select('match', '^linux-image-[0-9]')
+             | reject('equalto', 'linux-image-' ~ image_vm_kernel_release) | list }}
+
+  handlers:
+    - name: Update the required initramfs
+      ansible.builtin.command:
+        argv: [update-initramfs, -u, -k, "{{ image_vm_kernel_release }}"]
+      changed_when: true
+
+    - name: Update GRUB
+      ansible.builtin.command:
+        argv: [update-grub]
+      changed_when: true
