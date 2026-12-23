@@ -1,0 +1,536 @@
+# code: language=ansible
+---
+# Image check: the guest half and the comparison half of task packer:check-image.
+# Packer calls the guest play once per clone through its SSH proxy. Task runs
+# the comparison play after Packer, with -i localhost,, so no inventory secret
+# loads. --limit picks one play per run, the way image.yml picks one image.
+- name: Assert the state of one check clone
+  hosts: grp_image_checks
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Wait for cloud-init to finish
+      ansible.builtin.import_tasks: tasks/wait_cloud_init.yml
+
+    # The template boots one clone in BIOS and one in UEFI. The kernel
+    # exposes /sys/firmware/efi only when it booted through EFI.
+    - name: Stat the EFI firmware directory
+      ansible.builtin.stat:
+        path: /sys/firmware/efi
+      register: firmware_dir
+
+    - name: Set the boot firmware mode
+      ansible.builtin.set_fact:
+        boot_firmware: "{{ 'uefi' if firmware_dir.stat.exists and firmware_dir.stat.isdir else 'bios' }}"
+
+    - name: Assert the clone booted in the expected firmware
+      ansible.builtin.assert:
+        that: boot_firmware == expected_firmware
+        fail_msg: >-
+          booted in {{ boot_firmware }}, expected {{ expected_firmware }};
+          /sys/firmware/efi exists={{ firmware_dir.stat.exists }}
+        success_msg: "booted in {{ boot_firmware }}"
+
+    - name: Gather the clone facts
+      ansible.builtin.setup:
+
+    - name: Stat the build record file
+      ansible.builtin.stat:
+        path: /etc/image-build-info
+      register: build_record
+
+    - name: Assert the image carries its build record
+      ansible.builtin.assert:
+        that:
+          - build_record.stat.exists
+          - build_record.stat.isreg
+        fail_msg: "no regular file /etc/image-build-info"
+        success_msg: "/etc/image-build-info exists"
+
+    - name: Read the build record
+      ansible.builtin.slurp:
+        src: /etc/image-build-info
+      register: build_record_file
+
+    - name: Set the build record
+      ansible.builtin.set_fact:
+        image_build_record: "{{ build_record_file.content | b64decode | from_json }}"
+
+    # A value that's merely truthy can be a boolean, a number, or a list.
+    # The shared task file checks the five keys and their formats.
+    - name: Assert the build record
+      ansible.builtin.import_tasks: tasks/assert_image_build_record.yml
+
+    - name: Assert cloud-init applied the seeded hostname
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.hostname == expected_hostname
+        fail_msg: "hostname is {{ ansible_facts.hostname }}, expected {{ expected_hostname }}"
+        success_msg: "cloud-init done; hostname {{ ansible_facts.hostname }}"
+
+    - name: Find the root mount entry
+      ansible.builtin.set_fact:
+        root_mount: "{{ ansible_facts.mounts | selectattr('mount', 'equalto', '/') | list | first | default(none) }}"
+
+    - name: Assert the root filesystem has a mount source
+      ansible.builtin.assert:
+        that:
+          - root_mount != none
+        fail_msg: "no mount entry for /"
+        success_msg: "root mount entry found"
+
+    - name: Read the root device name and the filesystem size
+      ansible.builtin.set_fact:
+        root_part: "{{ root_mount.device | basename }}"
+        root_disk: "{{ root_mount.device | basename | regex_replace('p?[0-9]+$', '') }}"
+        root_fs_bytes: "{{ root_mount.size_total | int }}"
+        expected_root_bytes: "{{ expected_disk_mb | int * 1024 * 1024 }}"
+
+    # The device facts nest partitions under their disk, so the size comes
+    # from the parent disk entry. A root on the whole disk or on a mapper
+    # device falls back to the top-level entry.
+    - name: Find the root device entry in the device facts
+      ansible.builtin.set_fact:
+        root_entry: >-
+          {{ ansible_facts.devices[root_disk].partitions[root_part]
+             if root_disk in ansible_facts.devices
+             and root_part in ansible_facts.devices[root_disk].partitions
+             else ansible_facts.devices.get(root_part,
+                                            ansible_facts.devices.get(root_disk, {})) }}
+
+    - name: Read the root device size in bytes
+      ansible.builtin.set_fact:
+        root_device_bytes: >-
+          {{ root_entry.sectors | default(0) | int
+             * root_entry.sectorsize | default(0) | int }}
+
+    # The clone grows its disk at boot, so the floors catch a clone that never
+    # grew. The device floor reads sectors, the filesystem window reads the
+    # mount size, and both compare against the disk the template asked for.
+    - name: Assert the root device and filesystem grew to fill the resized disk
+      ansible.builtin.assert:
+        that:
+          - root_device_bytes >= expected_root_bytes * 95 / 100
+          - root_fs_bytes >= expected_root_bytes * 85 / 100
+          - root_fs_bytes <= expected_root_bytes * 105 / 100
+        fail_msg: >-
+          root {{ root_mount.device }} device {{ root_device_bytes }} bytes against a floor
+          of {{ expected_root_bytes * 95 / 100 }}; filesystem {{ root_fs_bytes }} bytes outside
+          {{ expected_root_bytes * 85 / 100 }}-{{ expected_root_bytes * 105 / 100 }}
+        success_msg: >-
+          root {{ root_mount.device }} grew: device {{ root_device_bytes }} bytes,
+          filesystem {{ root_fs_bytes }} bytes
+
+    - name: Resolve the test name through the running resolver
+      ansible.builtin.getent:
+        database: hosts
+        key: deb.debian.org
+        fail_key: false
+      register: resolution
+
+    # The kernel keeps who set the route. A static address left by the bake
+    # would also bring the network up.
+    - name: Read the default routes
+      ansible.builtin.command: ip -json -4 route show default
+      changed_when: false
+      register: default_routes
+
+    - name: Assert DHCP brings the network up and names resolve
+      ansible.builtin.assert:
+        that:
+          - default_routes.stdout | from_json | length > 0
+          - default_routes.stdout | from_json | rejectattr("protocol", "eq", "dhcp") | list | length == 0
+          - resolution.ansible_facts.getent_hosts.values() | list | reject("eq", none) | list | length > 0
+        fail_msg: >-
+          default routes={{ default_routes.stdout }},
+          getent={{ resolution.ansible_facts.getent_hosts | default({}) }}
+        success_msg: "default route from DHCP, deb.debian.org resolved"
+
+    # DHCP can sit beside a static address the bake left behind. A lease
+    # counts its lifetime down; a static address never does (ip prints the
+    # ceiling, 4294967295, for forever).
+    - name: Read the addresses of the default-route interface
+      ansible.builtin.command: ip -json -4 address show {{ (default_routes.stdout | from_json | first).dev }}
+      changed_when: false
+      register: route_addresses
+
+    - name: Assert every address on that interface comes from a lease
+      ansible.builtin.assert:
+        that:
+          - route_addresses.stdout | from_json | map(attribute='addr_info') | flatten | length > 0
+          - route_addresses.stdout | from_json | map(attribute='addr_info') | flatten
+            | map(attribute='valid_life_time') | select('defined') | list | length
+            == (route_addresses.stdout | from_json | map(attribute='addr_info') | flatten | length)
+          - route_addresses.stdout | from_json | map(attribute='addr_info') | flatten
+            | map(attribute='valid_life_time') | select('defined') | reject('lt', 4294967295) | list | length == 0
+        fail_msg: "addresses on the route interface: {{ route_addresses.stdout }}"
+        success_msg: "the network runs on DHCP leases only"
+
+    # A systemctl that can't run must not read as empty, so the exit code is
+    # the proof, not the lack of output. The systemd module manages units, it
+    # has no listing operation, so the command stays and the rule is waived.
+    - name: List the failed units
+      ansible.builtin.command: systemctl --failed --no-legend --no-pager  # noqa: command-instead-of-module
+      register: failed_units
+      changed_when: false
+      failed_when: false
+
+    - name: Assert no unit failed
+      ansible.builtin.assert:
+        that:
+          - failed_units.rc == 0
+          - failed_units.stdout | trim | length == 0
+        fail_msg: "systemctl --failed exited {{ failed_units.rc }}: {{ failed_units.stdout | trim }}"
+        success_msg: "systemctl --failed is empty"
+
+    # The check seed logs in by key only, so a password drop-in here is the
+    # image's, not the check's. The build account must be gone everywhere.
+    - name: Look for the bake account
+      ansible.builtin.getent:
+        database: passwd
+        key: "{{ build_account }}"
+        fail_key: false
+      register: bake_account
+
+    - name: Look for the bake leftovers on disk
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "/home/{{ build_account }}"
+        - /etc/sudoers.d/90-image-build
+        - /etc/ssh/sshd_config.d/50-cloud-init.conf
+      register: leftover_paths
+
+    - name: Assert the bake left no account, home, sudoers file, or drop-in
+      ansible.builtin.assert:
+        that:
+          - bake_account.ansible_facts.getent_passwd[build_account] | default("present") is none
+          - leftover_paths.results | selectattr("stat.exists") | list | length == 0
+        fail_msg: >-
+          leftovers: account={{ bake_account.ansible_facts.getent_passwd[build_account] | default("absent") }},
+          paths={{ leftover_paths.results | selectattr("stat.exists") | map(attribute="item") | list }}
+        success_msg: "no {{ build_account }} account, home, sudoers file, or password drop-in"
+
+    # The first boot can add a drop-in, so the check reads what sshd resolves
+    # on the clone, not the file the build wrote.
+    - name: Read the settings sshd resolves
+      ansible.builtin.command: sshd -T
+      changed_when: false
+      register: clone_sshd
+
+    - name: Assert the clone refuses passwords
+      ansible.builtin.assert:
+        that:
+          - "'passwordauthentication no' in clone_sshd.stdout_lines"
+          - "'kbdinteractiveauthentication no' in clone_sshd.stdout_lines"
+          - >-
+            'permitrootlogin prohibit-password' in clone_sshd.stdout_lines
+            or 'permitrootlogin without-password' in clone_sshd.stdout_lines
+        fail_msg: >-
+          sshd accepts a password: {{ clone_sshd.stdout_lines
+          | select('match', '(passwordauth|kbdinteractive|permitroot)') | join(', ') }}
+        success_msg: "no password login, root by key only"
+
+    # The image carries its own way in: an account other than root and the
+    # check account with keys and sudo. Found by inspection, never by name.
+    # Four or more uid digits read as at least 1000, the human range.
+    - name: List every account on the clone
+      ansible.builtin.getent:
+        database: passwd
+      register: guest_accounts
+
+    - name: Find the accounts that could be the image's own way in
+      ansible.builtin.set_fact:
+        access_candidates: >-
+          {{ guest_accounts.ansible_facts.getent_passwd | dict2items
+             | rejectattr("key", "eq", "root")
+             | rejectattr("key", "eq", check_user)
+             | selectattr("value.1", "match", "^[0-9]{4,}$")
+             | list }}
+
+    - name: Read the authorized_keys file of each candidate
+      ansible.builtin.stat:
+        path: "{{ item.value[4] }}/.ssh/authorized_keys"
+      loop: "{{ access_candidates }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: candidate_keys
+
+    - name: List the sudo rights of each candidate
+      ansible.builtin.command: sudo -l -U {{ item.key }}
+      loop: "{{ access_candidates }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: candidate_sudo
+      failed_when: false
+      changed_when: false
+
+    - name: Pair each candidate with its inspection
+      ansible.builtin.set_fact:
+        access_pairs: "{{ candidate_keys.results | zip(candidate_sudo.results) }}"
+
+    - name: Assert one candidate account holds keys and sudo
+      ansible.builtin.assert:
+        that:
+          - >-
+            access_pairs | selectattr("0.stat.exists")
+            | selectattr("0.stat.isreg")
+            | selectattr("0.stat.size", "gt", 0)
+            | selectattr("1.rc", "eq", 0)
+            | selectattr("1.stdout", "search", "may run the following")
+            | list | length > 0
+        fail_msg: >-
+          no account other than root and {{ check_user }} has both keys and sudo.
+          Candidates: {{ access_candidates | map(attribute="key") | list }}.
+          Keys present: {{ access_pairs | map(attribute="0.stat.exists") | list }}.
+          Sudo output: {{ access_pairs | map(attribute="1.stdout") | list }}
+        success_msg: "an account other than root and {{ check_user }} has keys and sudo"
+
+    # The private half of the image's key isn't here. A throwaway key beside it
+    # goes through the same sshd rules: file modes, Match blocks, and the shell.
+    - name: Keep the accounts that carry keys
+      ansible.builtin.set_fact:
+        login_accounts: >-
+          {{ access_pairs | selectattr("0.stat.exists") | selectattr("0.stat.size", "gt", 0)
+             | map(attribute="0.item") | list }}
+
+    - name: Require valid keys in each file
+      ansible.builtin.command:
+        argv: [ssh-keygen, -l, -f, "{{ item.value[4] }}/.ssh/authorized_keys"]
+      loop: "{{ login_accounts }}"
+      loop_control:
+        label: "{{ item.key }}"
+      changed_when: false
+
+    - name: Create the login test directory
+      ansible.builtin.file:
+        path: /run/image-check
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Create the throwaway login key
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -f, /run/image-check/key]
+        creates: /run/image-check/key
+
+    - name: Read the public half of the throwaway key
+      ansible.builtin.slurp:
+        src: /run/image-check/key.pub
+      register: login_key
+
+    - name: Add the throwaway key without changing the file owner or mode
+      ansible.builtin.lineinfile:
+        path: "{{ item.value[4] }}/.ssh/authorized_keys"
+        line: "{{ login_key.content | b64decode | trim }}"
+      loop: "{{ login_accounts }}"
+      loop_control:
+        label: "{{ item.key }}"
+
+    # Only the published host key is trusted, so the login also proves that
+    # sshd holds its private half.
+    - name: Trust the published host key only
+      ansible.builtin.copy:
+        content: "127.0.0.1 ssh-ed25519 {{ ansible_facts.ssh_host_key_ed25519_public }}\n"
+        dest: /run/image-check/known_hosts
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Log in to each account over SSH
+      ansible.builtin.command:
+        argv:
+          - ssh
+          - -i
+          - /run/image-check/key
+          - -o
+          - BatchMode=yes
+          - -o
+          - IdentitiesOnly=yes
+          - -o
+          - StrictHostKeyChecking=yes
+          - -o
+          - UserKnownHostsFile=/run/image-check/known_hosts
+          - "{{ item.key }}@127.0.0.1"
+          - id -un
+      loop: "{{ login_accounts }}"
+      loop_control:
+        label: "{{ item.key }}"
+      changed_when: false
+      register: account_logins
+      failed_when: account_logins.rc != 0 or account_logins.stdout | trim != item.key
+
+    - name: Report the accounts that logged in
+      ansible.builtin.assert:
+        that: account_logins.results | length > 0
+        fail_msg: "no account to log in to"
+        success_msg: "SSH login works for {{ login_accounts | map(attribute='key') | join(', ') }}"
+
+    # The clone keeps its own identity: the private host key and the machine
+    # ID file. Stat reads only their metadata, so no log line carries the
+    # private key.
+    - name: Stat the identity files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/ssh/ssh_host_ed25519_key
+        - /etc/machine-id
+      register: identity_files
+
+    - name: Assert the identity files are regular and non-empty
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists | default(false)
+          - item.stat.isreg | default(false)
+          - item.stat.size | default(0) | int > 0
+        fail_msg: "{{ item.item }} isn't a regular non-empty file"
+        success_msg: "{{ item.item }} is a regular non-empty file"
+      loop: "{{ identity_files.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: Assert the public host key is present
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.ssh_host_key_ed25519_public | default("") | length > 0
+        fail_msg: "ed25519 public host key: {{ ansible_facts.ssh_host_key_ed25519_public | default('missing') }}"
+        success_msg: "ed25519 public host key present"
+
+    # A lost setting would restore ordinary updates at the clone's first
+    # run. The dump keeps ${distro_codename} unexpanded.
+    - name: Read the apt configuration
+      ansible.builtin.command:
+        argv: [apt-config, dump]
+      changed_when: false
+      register: image_check_apt_dump
+
+    - name: Assert automatic updates stay limited to security
+      ansible.builtin.assert:
+        that:
+          - >-
+            image_check_apt_dump.stdout_lines
+            | select('match', '^Unattended-Upgrade::Origins-Pattern:: ')
+            | map('regex_findall', '"(.*)";$') | flatten | list
+            == ['origin=Debian,codename=${distro_codename}-security,label=Debian-Security']
+        fail_msg: Automatic updates must stay limited to the security origins.
+        quiet: true
+
+    # The merged config is the list cloud-init runs at the first boot. The
+    # drop-in must have removed the package module from it.
+    - name: Read the merged cloud-init configuration
+      ansible.builtin.slurp:
+        src: /run/cloud-init/combined-cloud-config.json
+      register: image_check_cloud_init_merged
+
+    # The loader folds hyphens to underscores and accepts [name, when] entries,
+    # so compare canonical names, not one literal spelling.
+    - name: Collect the canonical cloud-init module names
+      ansible.builtin.set_fact:
+        image_check_ci_modules: >-
+          {%- set ns = namespace(names=[]) -%}
+          {%- set modules = (image_check_cloud_init_merged.content
+          | b64decode | from_json).cloud_final_modules | default([]) -%}
+          {%- for module in modules -%}
+          {%- set entry = module if module is string else module[0] -%}
+          {%- set ns.names = ns.names + [entry | replace('-', '_')] -%}
+          {%- endfor -%}
+          {{ ns.names }}
+
+    - name: Assert the first-boot package module is gone
+      ansible.builtin.assert:
+        that:
+          - >-
+            'package_update_upgrade_install' not in image_check_ci_modules
+        fail_msg: The merged cloud-init config still runs the package module.
+        quiet: true
+
+    # The comparison play needs the machine ID from /etc/machine-id itself
+    # and the public host key from the fact. The write lands on the
+    # controller, not on the clone.
+    - name: Read the machine ID file for the comparison play
+      ansible.builtin.slurp:
+        src: /etc/machine-id
+      register: machine_id_file
+
+    - name: Write this clone's facts for the comparison play
+      ansible.builtin.copy:
+        content: >-
+          {{ {'machine_id': machine_id_file.content | b64decode | trim,
+              'ssh_host_key_ed25519_public': ansible_facts.ssh_host_key_ed25519_public,
+              'boot_firmware': boot_firmware,
+              'build_record': image_build_record}
+             | to_nice_json }}
+        dest: "{{ work_directory }}/{{ clone_name }}.json"
+        mode: "0600"
+      delegate_to: localhost
+      become: false
+
+- name: Compare the two check clones
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  tasks:
+    - name: Find the clone fact files
+      ansible.builtin.find:
+        paths: "{{ work_directory }}"
+        patterns: "*.json"
+      register: clone_files
+
+    - name: Assert both clones wrote a fact file
+      ansible.builtin.assert:
+        that:
+          - clone_files.files | length == 2
+        fail_msg: "expected two fact files in {{ work_directory }}, found {{ clone_files.files | length }}"
+        success_msg: "both clones wrote a fact file"
+
+    - name: Read each clone fact file
+      ansible.builtin.slurp:
+        src: "{{ item.path }}"
+      loop: "{{ clone_files.files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: clone_records_raw
+
+    - name: Parse the clone facts
+      ansible.builtin.set_fact:
+        clone_records: >-
+          {{ clone_records_raw.results | map(attribute="content")
+             | map("b64decode") | map("from_json") | list }}
+
+    - name: Read the machine IDs, the host keys, and the firmware modes
+      ansible.builtin.set_fact:
+        clone_machine_ids: "{{ clone_records | map(attribute='machine_id') | list }}"
+        clone_host_keys: "{{ clone_records | map(attribute='ssh_host_key_ed25519_public') | list }}"
+        clone_firmwares: "{{ clone_records | map(attribute='boot_firmware') | list }}"
+
+    # A missing or empty value fails the run. Two clones that share a machine
+    # ID or a host key never got a fresh seed identity.
+    - name: Assert the clones carry different machine IDs and host keys
+      ansible.builtin.assert:
+        that:
+          - clone_machine_ids | unique | length == 2
+          - clone_machine_ids | select("match", ".+") | list | length == 2
+          - clone_host_keys | unique | length == 2
+          - clone_host_keys | select("match", ".+") | list | length == 2
+        fail_msg: "machine IDs: {{ clone_machine_ids }}, host keys: {{ clone_host_keys }}"
+        success_msg: "machine IDs and host keys differ between the clones"
+
+    - name: Assert the clones booted one in each firmware
+      ansible.builtin.assert:
+        that:
+          - clone_firmwares | sort == ['bios', 'uefi']
+        fail_msg: "clone firmwares: {{ clone_firmwares }}"
+        success_msg: "one clone booted in BIOS and one in UEFI"
+
+    # The qualification compares these records with the manifest before it
+    # writes pass. Only a caller that asks for them gets the file: a plain
+    # check-image run has no manifest beside the disk.
+    - name: Write the clone build records for the qualification
+      ansible.builtin.copy:
+        content: "{{ clone_records | map(attribute='build_record') | list | to_nice_json }}\n"
+        dest: "{{ image_check_records_file }}"
+        mode: "0600"
+      when: image_check_records_file | default("") | length > 0
