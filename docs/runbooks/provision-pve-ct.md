@@ -89,7 +89,8 @@ the image chain. Builders supply image keys, while servers supply manually
 provisioned hosts. Previously built archives still trust their original keys.
 
 The root generates `ansible/inventory/servers/iac.tf.<node>.yml` with the group,
-hostname, and container ID, without an address. Commit this cleartext fragment.
+hostname, and container ID, without an address. Git ignores this fragment, since
+it lists your own guests. Ansible reads it from the disk.
 For `tf-test`, the leaf is `grp_servers_immutable_tf_test` under
 `grp_servers_immutable`: repeat the parent name and replace hyphens with underscores.
 
@@ -97,8 +98,8 @@ For `tf-test`, the leaf is `grp_servers_immutable_tf_test` under
 address before connecting and a regular image marker before system configuration.
 Add the container to inventory:
 
-1. Apply the root and commit the fragment it writes. The plan shows the file
-   before the apply.
+1. Apply the root. It writes the fragment, and the plan shows the file before
+   the apply.
 2. Create the group's secrets with `task sops:edit`, at
    `ansible/inventory/servers/group_vars/grp_servers_immutable_<host>/secrets.sops.yaml`.
    Set `ansible_host` to the `ct_ipv4` from the output above. That leaf holds
