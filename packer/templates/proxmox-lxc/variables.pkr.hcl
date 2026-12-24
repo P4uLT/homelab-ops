@@ -61,7 +61,7 @@ variable "source_image" {
 }
 
 # The parent digest the release gate compares with the file on the node.
-# Empty until the gate resolves it for a parent this fleet builds itself,
+# Empty until the gate resolves it for a parent this repository builds,
 # like the docker recipe's own base.
 variable "source_checksum" {
   type = string

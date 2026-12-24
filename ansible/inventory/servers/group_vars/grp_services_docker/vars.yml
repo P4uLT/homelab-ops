@@ -1,5 +1,5 @@
 ---
-# The Docker policy for the fleet and for the images. The builders inventory
+# The Docker policy for servers and for images. The builders inventory
 # links this directory: inventory/builders/group_vars/grp_services_docker
 # points here. One file serves both sides, so they can't drift apart. A host
 # that genuinely needs something else overrides it in its own group_vars.

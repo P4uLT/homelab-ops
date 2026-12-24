@@ -60,8 +60,8 @@ Then make the node erasable:
 4. Restore the node's logins: [Add a Proxmox VE node](onboard-pve.md)
    holds the steps. Follow its "Inventory and secrets", "SSH access",
    "Onboard the machine", and "Converge the node" sections, in that order.
-   Convergence reaches the node as the fleet account. On an erased node
-   the fleet login doesn't exist until onboarding creates it. Skip one
+   Convergence reaches the node as the admin account. On an erased node
+   the admin login doesn't exist until onboarding creates it. Skip one
    step for now: "Prove the Terraform token" waits for the access
    bootstrap below. The token doesn't exist until then.
 5. Recreate the storages: the "Storages" section of the same runbook,

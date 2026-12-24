@@ -1,11 +1,11 @@
 # code: language=ansible
 ---
 # The Docker golden image, on the base artifact: the service twin of
-# servers/services/docker.yml, which applies the same role on the fleet side.
+# servers/services/docker.yml, which applies the same role on the server side.
 # Entry: playbooks/image.yml with --limit builder-lxc-docker. The interpreter and
 # the shared prepare and seal phases come from the image entry point, like every image. The policy lives in the
 # grp_services_docker group_vars, the servers copy that the builders inventory
-# links, so the image installs Docker the way the fleet does.
+# links, so the image installs Docker the way servers do.
 - name: Build the docker golden image
   hosts: grp_image_builders_docker
   gather_facts: false

@@ -11,9 +11,9 @@ description: Decide where an Ansible play, layer, or file belongs, and how the p
 
 ## Two tracks, for one hard reason
 
-A build track and a fleet track, each with its own entry point and its own
+A build track and a server track, each with its own entry point and its own
 inventory. The reason isn't tidiness. The build seals an artifact, and that
-step wipes the machine identity. If the fleet entry point could reach it, one
+step wipes the machine identity. If the server entry point could reach it, one
 mistaken host limit would destroy a live machine. The split makes the
 destructive play unreachable, and neither a tag nor a filter can promise that.
 
@@ -56,7 +56,7 @@ belongs nowhere is just as bad, and nothing reports it.
 
 ## One implementation, many callers
 
-A role serves the build track and the fleet track, so a clone and a host run
+A role serves the build track and the server track, so a clone and a host run
 the same code. The values live in the inventory of each track, under the names
 the caller expects. Call the vendor directly. A wrapper that asserts and
 imports earns nothing, and `ansible-roles` says why.

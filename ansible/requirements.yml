@@ -11,9 +11,10 @@ roles:
   # one linked file for both inventories, on the role's native knob.
   - name: geerlingguy.docker
     version: 8.0.0
-  # The fleet account: a user, its authorized keys, and its sudo options,
-  # validated with visudo. fleet_account prepares sudo and calls this role
-  # across adoption, image builds, and the fleet. Each inventory owns its data.
+  # The admin account: a user, its authorized keys, and its sudo options,
+  # validated with visudo. admin_account prepares sudo and calls this role
+  # across onboarding, image builds, and server runs. Each inventory owns
+  # its data.
   - name: robertdebock.users
     version: 6.1.8
 
@@ -27,6 +28,7 @@ collections:
   - name: community.general
     version: 13.4.0
   # proxmox_pct_remote: Packer and direct Ansible image runs reach containers
-  # through PVE pct exec. Runtime reaches clones over SSH through the fleet account.
+  # through PVE pct exec. Runtime reaches containers the same way, through
+  # their node. A VM answers over SSH, with the admin account.
   - name: community.proxmox
     version: 2.0.0

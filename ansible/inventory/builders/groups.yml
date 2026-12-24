@@ -2,7 +2,7 @@
 # Group tree: no hosts here. Hosts live in hosts.yml and group variables in
 # the adjacent group_vars/ directory. Names read grp_<scope>_<specifics>:
 # the build containers under grp_image_builders_*, one leaf group per image, the way
-# the fleet keeps one leaf group per node.
+# servers keep one leaf group per node.
 all:
   children:
     grp_image_builders:

@@ -1,0 +1,29 @@
+# code: language=ansible
+---
+# Onboard a raw machine: the admin account, its keys, and its sudo options. The
+# connection identity is the one the machine shipped with. It comes in as a
+# required variable and is stored nowhere: a missing value stops the run
+# before any contact.
+- name: Onboard a raw machine into the fleet
+  hosts: grp_servers_mutable
+  become: true
+  gather_facts: true
+  vars:
+    ansible_user: "{{ onboard_user | mandatory }}"
+  tasks:
+    - name: Assert the inventory carries the admin account
+      ansible.builtin.assert:
+        that: admin_users | default([]) | length > 0
+        fail_msg: >-
+          Fill admin_users in
+          ansible/inventory/servers/group_vars/all/secrets.sops.yaml: task
+          sops:edit.
+        quiet: true
+
+    - name: Create the admin account
+      ansible.builtin.import_role:
+        name: admin_account
+      vars:
+        admin_account_users: "{{ admin_users }}"
+        admin_account_cache_valid_time: 0
+        admin_account_exclusive_keys: true

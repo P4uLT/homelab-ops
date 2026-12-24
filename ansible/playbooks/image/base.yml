@@ -23,20 +23,20 @@
       vars:
         sshd_restore_package_config: true
 
-    # The image must have a way in. The caller passes the fleet account: a
+    # The image must have a way in. The caller passes the admin account: a
     # user, its keys, and its sudo options. The vendor role writes
     # authorized_keys and validates sudoers with visudo.
-    - name: Assert the caller passed the fleet account
+    - name: Assert the caller passed the admin account
       ansible.builtin.assert:
-        that: fleet_users | default([]) | length > 0
+        that: admin_users | default([]) | length > 0
         fail_msg: >-
-          The image carries its own way in. Fill fleet_users in
+          The image carries its own way in. Fill admin_users in
           ansible/inventory/builders/group_vars/all/secrets.sops.yaml with the
-          fleet account and its keys: task sops:edit.
+          admin account and its keys: task sops:edit.
         quiet: true
 
-    - name: Create the fleet account
+    - name: Create the admin account
       ansible.builtin.import_role:
-        name: fleet_account
+        name: admin_account
       vars:
-        fleet_account_users: "{{ fleet_users }}"
+        admin_account_users: "{{ admin_users }}"

@@ -45,7 +45,7 @@ variable "build_user" {
 
   validation {
     condition     = var.build_user != "root"
-    error_message = "The build_user must not be root. Use the fleet account."
+    error_message = "The build_user must not be root. Use the admin account."
   }
 }
 

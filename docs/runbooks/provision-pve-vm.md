@@ -52,12 +52,12 @@ follow [Bootstrap PVE access](bootstrap-pve-access.md).
    bridge exist.
 5. Give a cloud-init image an `initialization` block: a username, SSH public
    keys, and DHCP or a static IPv4 address. The username can't be `root`.
-   Use the fleet account with key-only sudo access.
+   Use the admin account with key-only sudo access.
 6. Set `ansible = true` on the catalogue entry when the guest joins the
    Ansible software layer. The root then writes the workload into the
    generated fleet inventory under `grp_servers_immutable_vm`, in a leaf
    named after the parent with hyphens replaced by underscores. Ansible
-   reaches the VM over SSH as the `admin` account with the `fleet_account`
+   reaches the VM over SSH as the `admin` account with the `admin_account`
    role. The address is a secret: store it in the leaf's
    `secrets.sops.yaml`. The connection plugin that reaches containers
    through their node can't reach a VM.

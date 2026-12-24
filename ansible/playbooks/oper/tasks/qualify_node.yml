@@ -29,7 +29,7 @@
       password alone doesn't log Ansible in.
     quiet: true
 
-- name: Read the fleet account of the image
+- name: Read the admin account of the image
   community.sops.load_vars:
     file: "{{ image_qualify_root }}/ansible/inventory/builders/group_vars/all/secrets.sops.yaml"
     name: qualify_secrets
