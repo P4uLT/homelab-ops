@@ -29,6 +29,6 @@ collections:
     version: 13.4.0
   # proxmox_pct_remote: Packer and direct Ansible image runs reach containers
   # through PVE pct exec. Runtime reaches containers the same way, through
-  # their node. VMs reach over SSH through the admin account.
+  # their node. A VM answers over SSH, with the admin account.
   - name: community.proxmox
     version: 2.0.0

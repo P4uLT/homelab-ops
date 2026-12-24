@@ -141,8 +141,8 @@ task ansible:verify
 ```
 
 This runs `uv sync`, Galaxy installation, syntax checks, `ansible-lint`, the
-SOPS canary, and `verify.yml`. Syntax checks cover the server, convergence,
-and image entries, the image entry with its builders inventory. The verification playbook uses
+SOPS canary, and `verify.yml`. Syntax checks cover every entry point,
+the image one with its builders inventory. The verification playbook uses
 `inventory/servers` on localhost without connection credentials.
 The canary requires the age key. Without it, inventory loading fails.
 `task verify` also checks docs, Terraform, and Packer without managed-host contact.

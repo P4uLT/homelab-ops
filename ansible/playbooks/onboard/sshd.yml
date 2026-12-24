@@ -6,8 +6,8 @@
 # console, so verify the console before starting the run.
 #
 # An image build applies the same role, without this play's reload. The build
-# also constrains this play. It reaches the node as root by key or agent
-# through packer/hosts/<node>.local.pkrvars.hcl. So that file must hold a key
+# also constrains this play. It reaches the node with the login of
+# packer/hosts/<node>.local.pkrvars.hcl. That login must work by key or agent
 # before password login closes.
 - name: Close the login a raw machine shipped with
   hosts: grp_servers_mutable
