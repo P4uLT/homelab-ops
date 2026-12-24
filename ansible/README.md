@@ -14,7 +14,7 @@ maintenance, image builds, and machine onboarding.
 | `inventory/*/group_vars/` | Variables beside each inventory. Each group directory contains `vars.yml`, `secrets.sops.yaml`, or both |
 | `playbooks/site.yml` | Server system configuration and opt-in services |
 | `playbooks/image.yml` | Image build chain: `image/base.yml`, `image/services/<name>.yml`, and `image/stacks/<name>.yml` |
-| `playbooks/bootstrap.yml` | Removal of the enterprise repositories of a Proxmox node, one-time account creation, access verification, and password-login closure |
+| `playbooks/onboard.yml` | Removal of the enterprise repositories of a Proxmox node, one-time account creation, access verification, and password-login closure |
 | `playbooks/verify.yml` | Local verification |
 | `playbooks/oper/image_check.yml` | Image check plays: assert one clone per Packer call, compare the two clones after the run |
 | `playbooks/oper/image_compare.yml` | Image compare plays: read one side per Packer call, compare the two sides after the run |
@@ -24,6 +24,7 @@ maintenance, image builds, and machine onboarding.
 
 Group names use `grp_<scope>_<specifics>`: `grp_servers_*` for maintenance
 populations, `grp_image_builders_*` for builders, and `grp_services_*` for services.
+The fleet is every machine Ansible manages, containers and VMs included.
 Keep the entry points separate. Image builds seal containers, and onboarding
 sets `ansible_user` for a temporary connection identity.
 
@@ -140,8 +141,8 @@ task ansible:verify
 ```
 
 This runs `uv sync`, Galaxy installation, syntax checks, `ansible-lint`, the
-SOPS canary, and `verify.yml`. Syntax checks cover the fleet, convergence, and
-image entry with its builders inventory. The verification playbook uses
+SOPS canary, and `verify.yml`. Syntax checks cover the server, convergence,
+and image entries, the image entry with its builders inventory. The verification playbook uses
 `inventory/servers` on localhost without connection credentials.
 The canary requires the age key. Without it, inventory loading fails.
 `task verify` also checks docs, Terraform, and Packer without managed-host contact.

@@ -1,8 +1,7 @@
 ---
 # The Terraform access chain (role, group, user, ACL, API token) moved
 # to terraform/bootstrap/pve/jarvis/. This group now holds the host
-# plane only: the NAS storage and the non-Terraform user, both in the
-# adjacent secrets.sops.yaml.
+# plane only: the storages, in the adjacent secrets.sops.yaml.
 
 # PVE packages upgrade on request only. Run
 # `task ansible:converge HOST=<node> -- -e pve_run_system_upgrades=true`.

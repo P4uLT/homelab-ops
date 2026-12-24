@@ -1,14 +1,14 @@
 # code: language=ansible
 ---
 # Close the login a raw machine shipped with. Last phase of the onboarding
-# router, and never reachable from site.yml or image.yml: a fleet run must not
+# router, and never reachable from site.yml or image.yml: a server run must not
 # close a login. A broken key or a bad sshd_config strands the machine on its
 # console, so verify the console before starting the run.
 #
 # An image build applies the same role, without this play's reload. The build
-# also constrains this play. It reaches the node as root with a password
-# through packer/hosts/<node>.local.pkrvars.hcl. The password half needs that
-# path to hold a key first.
+# also constrains this play. It reaches the node as root by key or agent
+# through packer/hosts/<node>.local.pkrvars.hcl. So that file must hold a key
+# before password login closes.
 - name: Close the login a raw machine shipped with
   hosts: grp_servers_mutable
   gather_facts: false

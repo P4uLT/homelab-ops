@@ -13,7 +13,8 @@ roles:
     version: 8.0.0
   # The admin account: a user, its authorized keys, and its sudo options,
   # validated with visudo. admin_account prepares sudo and calls this role
-  # across adoption, image builds, and the fleet. Each inventory owns its data.
+  # across onboarding, image builds, and server runs. Each inventory owns
+  # its data.
   - name: robertdebock.users
     version: 6.1.8
 
@@ -27,6 +28,7 @@ collections:
   - name: community.general
     version: 13.4.0
   # proxmox_pct_remote: Packer and direct Ansible image runs reach containers
-  # through PVE pct exec. Runtime reaches clones over SSH through the admin account.
+  # through PVE pct exec. Runtime reaches containers the same way, through
+  # their node. VMs reach over SSH through the admin account.
   - name: community.proxmox
     version: 2.0.0

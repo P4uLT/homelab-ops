@@ -1,15 +1,15 @@
 # code: language=ansible
 ---
-# Adopt a raw machine: the admin account, its keys, and its sudo options. The
+# Onboard a raw machine: the admin account, its keys, and its sudo options. The
 # connection identity is the one the machine shipped with. It comes in as a
 # required variable and is stored nowhere: a missing value stops the run
 # before any contact.
-- name: Adopt a raw machine into the fleet
+- name: Onboard a raw machine into the fleet
   hosts: grp_servers_mutable
   become: true
   gather_facts: true
   vars:
-    ansible_user: "{{ bootstrap_user | mandatory }}"
+    ansible_user: "{{ onboard_user | mandatory }}"
   tasks:
     - name: Assert the inventory carries the admin account
       ansible.builtin.assert:

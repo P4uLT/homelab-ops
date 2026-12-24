@@ -5,12 +5,12 @@
 # so no index refreshes until they go. The proof comes after the account,
 # so the account is proved before anything relies on it. The hardening
 # comes last, because that proof is exactly what makes it safe. It stays
-# out of site.yml and image.yml: a fleet run must never close a login.
+# out of site.yml and image.yml: a server run must never close a login.
 - name: Import the removal of the enterprise repositories
   ansible.builtin.import_playbook: repositories.yml
 
-- name: Import the adoption of the admin account
-  ansible.builtin.import_playbook: adopt.yml
+- name: Import the admin account onboarding
+  ansible.builtin.import_playbook: account.yml
 
 - name: Import the proof of the new way in
   ansible.builtin.import_playbook: prove.yml

@@ -22,8 +22,8 @@
       ansible.builtin.assert:
         that: ansible_user != 'root'
         fail_msg: >-
-          A stored root identity contradicts the adoption path. Adopt the
-          machine with playbooks/bootstrap.yml, then set ansible_user to the
+          A stored root identity contradicts the onboarding path. Onboard
+          the machine with playbooks/onboard.yml, then set ansible_user to the
           admin account: see docs/runbooks/onboard-pve.md.
         quiet: true
 

@@ -1,12 +1,12 @@
 # code: language=ansible
 ---
-# The fleet entry point: every layer, in order, for every machine in the
+# The server entry point: every layer, in order, for every machine in the
 # inventory. A layer is one scope of configuration, not one kind of machine:
 # the inventory tree decides what runs where.
-# The layers live in servers/, the fleet's track. The other track, image/, is
+# The layers live in servers/, the server track. The other track, image/, is
 # the build run and never lands in this file.
 # This playbook can contact managed hosts.
-- name: Import the baseline layer
+- name: Import the system layer
   ansible.builtin.import_playbook: servers/system/all.yml
 
 - name: Import the services layer
