@@ -45,3 +45,4 @@
         name: fleet_account
       vars:
         fleet_account_users: "{{ fleet_users }}"
+        fleet_account_exclusive_keys: true

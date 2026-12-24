@@ -1,9 +1,14 @@
 # code: language=ansible
 ---
 # The onboarding, one file per concern, in the order the machine needs. The
-# proof comes second, so the account is proved before anything relies on it.
-# The hardening comes last, because that proof is exactly what makes it safe.
-# It stays out of site.yml and image.yml: a fleet run must never close a login.
+# repositories come first, because they answer 401 without a subscription,
+# so no index refreshes until they go. The proof comes after the account,
+# so the account is proved before anything relies on it. The hardening
+# comes last, because that proof is exactly what makes it safe. It stays
+# out of site.yml and image.yml: a fleet run must never close a login.
+- name: Import the removal of the enterprise repositories
+  ansible.builtin.import_playbook: repositories.yml
+
 - name: Import the adoption of the fleet account
   ansible.builtin.import_playbook: adopt.yml
 

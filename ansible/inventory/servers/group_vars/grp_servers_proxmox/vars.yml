@@ -3,3 +3,8 @@
 # to terraform/bootstrap/pve/jarvis/. This group now holds the host
 # plane only: the NAS storage and the non-Terraform user, both in the
 # adjacent secrets.sops.yaml.
+
+# PVE packages upgrade on request only. Run
+# `task ansible:converge HOST=<node> -- -e pve_run_system_upgrades=true`.
+pve_run_proxmox_upgrades: false
+pve_run_system_upgrades: false

@@ -11,11 +11,10 @@ onboarding, storage changes, and builds. Check mode can also change the node.
 1. Add `grp_servers_proxmox_<node>` to
    `ansible/inventory/servers/groups.yml`, then add the hostname to
    `hosts.yml`.
-2. Store `ansible_host` and `ansible_user` in the node group's
-   `secrets.sops.yaml` file. A non-root node also stores its
-   `ansible_become_password` there.
-3. Store the shared PVE host-plane variables (the storages and the
-   non-Terraform users) in
+2. Store `ansible_host` in the node group's `secrets.sops.yaml` file.
+   The account comes from `group_vars/all`, and its `sudo` takes no
+   password.
+3. Store the shared PVE host-plane variables (the storages) in
    `ansible/inventory/servers/group_vars/grp_servers_proxmox/secrets.sops.yaml`.
 
 ## SSH access
@@ -45,7 +44,7 @@ In the commands of this page, replace `NODE` with the inventory name.
 
 Onboarding creates the fleet account using the node's initial login identity.
 It verifies access and privilege escalation before disabling password login.
-This is separate from the node-specific users created below and requires owner approval.
+This requires owner approval.
 
 1. Check the console. A node needs the PVE console or a management card,
    reachable and tested: the run ends by closing password login.
@@ -60,6 +59,8 @@ This is separate from the node-specific users created below and requires owner a
    ```
 
    The run disables password login only after the account and escalation checks pass.
+   Onboarding removes the enterprise repositories. A node with a
+   subscription isn't supported.
 4. Check the fleet account:
 
    ```sh
@@ -72,17 +73,24 @@ Onboarding doesn't store the initial identity.
 `ansible_user` in `ansible/inventory/servers/group_vars/all/vars.yml` remains
 the fleet account. Root key access remains available for cluster operations.
 
-## Create the users
+## Converge the node
 
 Convergence reaches the node as the fleet account. On a raw or erased
 node, run "Onboard the machine" above first. The fleet login doesn't exist
 until onboarding creates it. On a node that already holds the fleet account,
 the order doesn't matter.
 
+The first convergence upgrades the whole node, because it adds a
+repository.
+
 1. Run the local checks: `task verify`.
-2. Preview the changes: `task ansible:converge-check HOST=<node>`. Set
-   `HOST=grp_servers_proxmox` only when you intend to target every PVE node.
-3. Create the non-Terraform users, without storages:
+2. Skip the preview on a new node: check mode can't install
+   `python3-debian`, and the next task needs it. On a node that has
+   already converged, preview the changes with
+   `task ansible:converge-check HOST=NODE`. Set
+   `HOST=grp_servers_proxmox` only when you intend to target every PVE
+   node.
+3. Converge without storages:
 
    ```sh
    echo 'pve_storages: []' > /tmp/skip-storages.yml
@@ -97,14 +105,26 @@ the order doesn't matter.
    `terraform/bootstrap/pve/jarvis/`. See
    [Bootstrap the PVE access of the Terraform roots](bootstrap-pve-access.md).
 
-4. Prove the Terraform token by planning the node's workload root. Jarvis uses
+4. Reboot if the running kernel isn't the newest one. Compare
+   `uname -r` with the newest kernel in `/boot`, and reboot if they
+   differ.
+
+5. Prove the Terraform token by planning the node's workload root. Jarvis uses
    `task tf:proxmox-jarvis-plan`. Add a matching task for each new root.
+
+Later, upgrade on request only:
+
+```sh
+task ansible:converge HOST=NODE -- -e pve_run_system_upgrades=true
+```
+
+`pve_run_proxmox_upgrades` alone upgrades four packages, not the node.
 
 ## Storages
 
 1. Create the NAS NFS export `/export/Proxmox` and allow the node IP.
 2. Check `pve_storages` in the shared group secrets (`task sops:decrypt -- ...`).
-3. With owner approval, apply `task ansible:converge HOST=<node>`.
+3. With owner approval, apply `task ansible:converge HOST=NODE`.
 4. Check Datacenter → Storage in the PVE UI.
 
 ## Golden images
@@ -117,7 +137,7 @@ Adding another node needs approved public and private node files.
    mode 600.
 3. Follow [Build and qualify the golden images](build-base-image.md) to
    select sources, get approval for the build scope, qualify, register,
-   and retain the release. Use `task packer:build-all HOST=<node>` only
+   and retain the release. Use `task packer:build-all HOST=NODE` only
    for the approved development scope.
 
 ## Remove reviewed logs

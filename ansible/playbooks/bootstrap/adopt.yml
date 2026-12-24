@@ -25,3 +25,5 @@
         name: fleet_account
       vars:
         fleet_account_users: "{{ fleet_users }}"
+        fleet_account_cache_valid_time: 0
+        fleet_account_exclusive_keys: true

@@ -6,15 +6,38 @@
     fail_msg: Pass at least one account through fleet_account_users at the role call.
     quiet: true
 
+- name: Assert every account carries a key
+  ansible.builtin.assert:
+    that: >-
+      fleet_account_users | selectattr('authorized_keys', 'defined')
+      | selectattr('authorized_keys', 'truthy') | list | length
+      == fleet_account_users | length
+    fail_msg: Every account needs at least one entry in authorized_keys.
+    quiet: true
+
 - name: Install the sudo prerequisite
   ansible.builtin.import_role:
     name: apt
   vars:
     apt_packages: [sudo]
     apt_upgrade: 'no'
+    apt_cache_valid_time: "{{ fleet_account_cache_valid_time }}"
 
 - name: Configure the fleet accounts
   ansible.builtin.import_role:
     name: robertdebock.users
   vars:
     users: "{{ fleet_account_users }}"
+
+# One task per account prunes undeclared keys. The vendor role handles keys
+# one by one, so its exclusive option keeps only the last key.
+- name: Remove keys the inventory no longer declares
+  ansible.posix.authorized_key:
+    user: "{{ item.name }}"
+    key: "{{ item.authorized_keys | join('\n') }}"
+    state: present
+    exclusive: true
+  loop: "{{ fleet_account_users }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: fleet_account_exclusive_keys
