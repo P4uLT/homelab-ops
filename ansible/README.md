@@ -38,7 +38,7 @@ parallel task or an installation-specific wrapper.
 | Role | Contract |
 | --- | --- |
 | [apt](roles/local/apt/README.md) | Local adoption of WeAreInteractive's Advanced Package Tool (APT) role. Inventory selects packages and upgrades. The base image play refreshes the index before it calls the role |
-| [fleet_account](roles/local/fleet_account/README.md) | Install `sudo` with upgrades off, then pass a nonempty `fleet_account_users` list to `robertdebock.users`. Callers bind their inventory's `fleet_users` |
+| [admin_account](roles/local/admin_account/README.md) | Install `sudo` with upgrades off, then pass a nonempty `admin_account_users` list to `robertdebock.users`. Callers bind their inventory's `admin_users` |
 | [image_bootstrap](roles/local/image_bootstrap/README.md) | Install the module interpreter and verify the build-container identity |
 | [image_finalize](roles/local/image_finalize/README.md) | Seal the image after provisioning |
 | [sshd](roles/local/sshd/tasks/main.yml) | Write the SSH login policy that servers and images share, and assert what `sshd` resolves. It never reloads the service: the onboarding play does. Image builds set `sshd_restore_package_config: true` |

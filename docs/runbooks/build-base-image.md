@@ -161,7 +161,7 @@ and the disk there.
 ## 6. Qualify the candidate
 
 Adopt the candidate only after all checks pass. Your SSH agent must hold a
-key of the fleet account. Run the qualification:
+key of the admin account. Run the qualification:
 
 ```sh
 task packer:qualify MANIFEST=packer/manifests/BUILD_ID/packer.json HOST=jarvis
@@ -180,7 +180,7 @@ any other builder contacts the node and needs owner approval.
 ### The guest checks
 
 For LXC, clone, and ISO, the play boots two throwaway guests from the
-candidate. It logs in to each one over SSH with the fleet key. The node
+candidate. It logs in to each one over SSH with the admin key. The node
 gives the host key, so the login trusts nothing else. The play requires:
 
 - the image, version, build ID, and parent in `/etc/image-build-info`
@@ -209,7 +209,7 @@ docker run --rm --pull=never --network none --memory 64m --cpus 0.25 "$TEST_IMAG
 ### The VM template checks
 
 The template must be sealed, with the exact artifact name and an ID from
-9000 to 9099. Each clone gets the fleet account, a throwaway key, and DHCP
+9000 to 9099. Each clone gets the admin account, a throwaway key, and DHCP
 through cloud-init. The play logs in with that key too.
 
 cloud-init must finish without an error. The play tolerates one warning,

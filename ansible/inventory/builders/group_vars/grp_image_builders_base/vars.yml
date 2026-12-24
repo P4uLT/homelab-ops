@@ -1,5 +1,5 @@
 ---
-# Population packages. The fleet_account role owns the sudo prerequisite.
+# Population packages. The admin_account role owns the sudo prerequisite.
 image_base_apt_packages:
   - curl
   - ca-certificates

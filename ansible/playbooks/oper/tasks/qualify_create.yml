@@ -63,7 +63,7 @@
           - qm
           - set
           - "{{ qualify_id }}"
-          - --ciuser={{ qualify_secrets.fleet_users[0].name }}
+          - --ciuser={{ qualify_secrets.admin_users[0].name }}
           - --sshkeys=/tmp/{{ qualify_marker }}.pub
           - --ipconfig0=ip=dhcp
       delegate_to: "{{ image_qualify_host }}"

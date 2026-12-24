@@ -4,7 +4,7 @@ Prove a golden image before it reaches a PVE node. A local check contacts
 no managed host, so it needs no owner approval. It does use the network.
 `check-preseed` pulls `debian:trixie` on the first run. The qemu bake
 downloads its pinned cloud disk, and the guest installs packages from the
-Debian mirrors. The image plays carry the fleet account from the
+Debian mirrors. The image plays carry the admin account from the
 builders' encrypted secrets, so the local age key must exist. A defect
 found here is cheap to fix: before an approved build, before an upload,
 before a pin.

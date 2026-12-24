@@ -83,7 +83,7 @@ checking contents or provenance.
 
 ## The container joins the fleet
 
-The image includes the fleet account for SSH access.
+The image includes the admin account for SSH access.
 Add new device keys to both inventories with `task sops:edit`, then rebuild
 the image chain. Builders supply image keys, while servers supply manually
 provisioned hosts. Previously built archives still trust their original keys.
@@ -107,7 +107,7 @@ and the container ID before connecting and a regular image marker before
 system configuration. Apply the root: it writes the fragment, and the plan
 shows the file before the apply. No secrets file carries a container address.
 
-The fleet account name comes from
+The admin account name comes from
 `ansible/inventory/servers/group_vars/all/vars.yml`. A rename means editing that
 file and the account in both inventories' secrets.
 

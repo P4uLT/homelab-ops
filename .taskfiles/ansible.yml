@@ -75,7 +75,7 @@ tasks:
     cmd: uv run ansible-playbook {{.CLI_ARGS}}
 
   onboard:
-    desc: Onboard a raw machine - the fleet account, its proof, password login closed. Needs HOST and IDENTITY.
+    desc: Onboard a raw machine - the admin account, its proof, password login closed. Needs HOST and IDENTITY.
     requires:
       vars: [HOST, IDENTITY]
     cmd: uv run ansible-playbook playbooks/bootstrap.yml -l {{.HOST}} -e bootstrap_user={{.IDENTITY}} {{.CLI_ARGS}}

@@ -130,7 +130,7 @@ vm_images     = {}
 #     image = "debian-13-golden"
 #     initialization = {
 #       username = "<nonroot-account>"
-#       ssh_keys = ["<fleet-ssh-public-key>"]
+#       ssh_keys = ["<admin-ssh-public-key>"]
 #     }
 #     # Hardware settings: README "VM hardware settings". Add cpu, memory,
 #     # disk, agent, network_devices, and efi_disk here when you need them.
@@ -174,7 +174,7 @@ vm_images     = {}
 #     image = "debian-13-generic-cloud"
 #     initialization = {
 #       username = "<nonroot-account>"
-#       ssh_keys = ["<fleet-ssh-public-key>"]
+#       ssh_keys = ["<admin-ssh-public-key>"]
 #     }
 #     agent           = { enabled = false }
 #     protection      = false

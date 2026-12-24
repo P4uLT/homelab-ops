@@ -41,7 +41,7 @@ access alone doesn't qualify either connection.
 
 ## Terraform-created machines
 
-Golden images include the fleet account and public keys from builders'
+Golden images include the admin account and public keys from builders'
 encrypted group secrets. Builds reject an empty account list.
 Add a device's public key there and rebuild the image chain.
 Previously built archives still trust the old key.

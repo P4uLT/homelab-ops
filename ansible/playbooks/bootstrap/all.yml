@@ -9,7 +9,7 @@
 - name: Import the removal of the enterprise repositories
   ansible.builtin.import_playbook: repositories.yml
 
-- name: Import the adoption of the fleet account
+- name: Import the adoption of the admin account
   ansible.builtin.import_playbook: adopt.yml
 
 - name: Import the proof of the new way in

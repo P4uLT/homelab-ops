@@ -1,6 +1,6 @@
 ---
 # The node gives the host key and the address. Everything else goes through
-# SSH as the fleet account, so each check also proves the login and its sudo.
+# SSH as the admin account, so each check also proves the login and its sudo.
 # cloud-init can replace the host keys, so it ends before the key is read.
 - name: Check the first boot of the VM
   when: qualify_kind == 'qemu'
@@ -90,7 +90,7 @@
     name: "qualify-{{ qualify_id }}"
     ansible_connection: ssh
     ansible_host: "{{ qualify_addresses[0] }}"
-    ansible_user: "{{ qualify_secrets.fleet_users[0].name }}"
+    ansible_user: "{{ qualify_secrets.admin_users[0].name }}"
     ansible_ssh_args: "{{ qualify_ssh_options | join(' ') }}"
   changed_when: false
   no_log: true
@@ -101,7 +101,7 @@
       - -oGlobalKnownHostsFile=/dev/null
       - -oUserKnownHostsFile={{ qualify_dir.path }}/known_hosts-{{ qualify_id }}
 
-- name: Log in with the fleet key the image carries
+- name: Log in with the admin key the image carries
   ansible.builtin.wait_for_connection:
     timeout: 120
   delegate_to: "qualify-{{ qualify_id }}"
@@ -111,7 +111,7 @@
     argv: >-
       {{ ['ssh', '-i', qualify_dir.path ~ '/key', '-oIdentitiesOnly=yes', '-oIdentityAgent=none', '-oBatchMode=yes']
          + qualify_ssh_options
-         + [qualify_secrets.fleet_users[0].name ~ '@' ~ qualify_addresses[0], 'true'] }}
+         + [qualify_secrets.admin_users[0].name ~ '@' ~ qualify_addresses[0], 'true'] }}
   changed_when: false
   no_log: true
   when: qualify_kind == 'qemu'

@@ -1,7 +1,7 @@
 ---
 galaxy_info:
   author: P4uLT
-  description: Prepare sudo and configure the fleet account through the users role.
+  description: Prepare sudo and configure the admin account through the users role.
   license: MIT
   min_ansible_version: '2.21'
   platforms:

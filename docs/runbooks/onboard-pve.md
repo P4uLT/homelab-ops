@@ -42,7 +42,7 @@ In the commands of this page, replace `NODE` with the inventory name.
 
 ## Onboard the machine
 
-Onboarding creates the fleet account using the node's initial login identity.
+Onboarding creates the admin account using the node's initial login identity.
 It verifies access and privilege escalation before disabling password login.
 This requires owner approval.
 
@@ -61,7 +61,7 @@ This requires owner approval.
    The run disables password login only after the account and escalation checks pass.
    Onboarding removes the enterprise repositories. A node with a
    subscription isn't supported.
-4. Check the fleet account:
+4. Check the admin account:
 
    ```sh
    task ansible:playbook -- playbooks/servers/system/users.yml -l NODE
@@ -71,13 +71,13 @@ This requires owner approval.
 
 Onboarding doesn't store the initial identity.
 `ansible_user` in `ansible/inventory/servers/group_vars/all/vars.yml` remains
-the fleet account. Root key access remains available for cluster operations.
+the admin account. Root key access remains available for cluster operations.
 
 ## Converge the node
 
-Convergence reaches the node as the fleet account. On a raw or erased
-node, run "Onboard the machine" above first. The fleet login doesn't exist
-until onboarding creates it. On a node that already holds the fleet account,
+Convergence reaches the node as the admin account. On a raw or erased
+node, run "Onboard the machine" above first. The admin login doesn't exist
+until onboarding creates it. On a node that already holds the admin account,
 the order doesn't matter.
 
 The first convergence upgrades the whole node, because it adds a

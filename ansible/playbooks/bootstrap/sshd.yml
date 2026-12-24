@@ -13,19 +13,19 @@
   hosts: grp_servers_mutable
   gather_facts: false
   tasks:
-    # Runs as the fleet account, so the probe proves the escalation path this
+    # Runs as the admin account, so the probe proves the escalation path this
     # play is about to depend on.
-    - name: Read the identity the fleet account reaches
+    - name: Read the identity the admin account reaches
       ansible.builtin.command:
         cmd: sudo -n id -un
       register: sshd_root_probe
       changed_when: false
 
-    - name: Assert the fleet account reaches root
+    - name: Assert the admin account reaches root
       ansible.builtin.assert:
         that: sshd_root_probe.stdout | trim == 'root'
         fail_msg: >-
-          The fleet account can't reach root, so closing password login would
+          The admin account can't reach root, so closing password login would
           strand this machine. Stop here and use the console.
         quiet: true
 

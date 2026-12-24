@@ -4,7 +4,7 @@
 # though the run carries it. Its identity comes from the inventory, so the
 # play only passes if the stored identity answers. That's what makes adoption
 # proved rather than assumed.
-- name: Prove the fleet account reaches the machine
+- name: Prove the admin account reaches the machine
   hosts: grp_servers_mutable
   gather_facts: true
   tasks:
@@ -14,12 +14,12 @@
       register: adopt_prove_login
       changed_when: false
 
-    - name: Assert the machine answers as the fleet account
+    - name: Assert the machine answers as the admin account
       ansible.builtin.assert:
-        that: (adopt_prove_login.stdout | trim) in (fleet_users | map(attribute='name') | list)
+        that: (adopt_prove_login.stdout | trim) in (admin_users | map(attribute='name') | list)
         fail_msg: >-
           The inventory reached this machine as
-          {{ adopt_prove_login.stdout | trim }}, not as the fleet account.
+          {{ adopt_prove_login.stdout | trim }}, not as the admin account.
           Check ansible_user and ansible_host.
         quiet: true
 
@@ -34,6 +34,6 @@
       ansible.builtin.assert:
         that: adopt_prove_root.stdout | trim == 'root'
         fail_msg: >-
-          The fleet account answered but couldn't become root. Check
+          The admin account answered but couldn't become root. Check
           /etc/sudoers.d on the machine before hardening anything.
         quiet: true
