@@ -64,10 +64,20 @@ Then make the node erasable:
    the admin login doesn't exist until onboarding creates it. Skip one
    step for now: "Prove the Terraform token" waits for the access
    bootstrap below. The token doesn't exist until then.
-5. Recreate the storages: the "Storages" section of the same runbook,
-   with the roles you recorded in item 2. The golden chain needs `images`
-   on the guest storage, `import` on the upload storage, `iso` where the
-   ISO build downloads, and `vztmpl` on the archive storage.
+5. Recreate the storages, with the roles you recorded in item 2. Ansible
+   declares only the storages that `pve_storages` lists. Set up the others
+   by hand first, in the PVE interface:
+
+   1. If the installer didn't create the guest storage, such as
+      `local-lvm`, create it.
+   2. Enable the `import` content type on the upload storage. Stock
+      Proxmox VE doesn't enable it.
+   3. Follow [Storages](onboard-pve.md#storages) for the storages that
+      `pve_storages` lists.
+
+   The golden chain needs `images` on the guest storage, `import` on the
+   upload storage, `iso` where the ISO build downloads, and `vztmpl` on
+   the archive storage.
 6. Mint the access chain: [Bootstrap PVE access](bootstrap-pve-access.md).
    The node is clean, but the old access state still enumerates the
    erased access objects. Remove the erased addresses from the access

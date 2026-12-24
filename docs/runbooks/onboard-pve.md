@@ -125,6 +125,13 @@ task ansible:converge HOST=NODE -- -e pve_run_system_upgrades=true
 1. Create the NAS NFS export `/export/Proxmox` and allow the node IP.
 2. Check `pve_storages` in the shared group secrets (`task sops:decrypt -- ...`).
 3. With owner approval, apply `task ansible:converge HOST=NODE`.
+
+   Expect `failed=0`. If `Configure Proxmox Storage` fails, read its
+   message. The vendor role treats any `pvesh` error output as a failure,
+   even a notice. If the message is only a notice, the storage exists, but
+   the run stopped before its last tasks. In that case, run the same
+   command once more. If it fails again, stop.
+
 4. Check Datacenter → Storage in the PVE UI.
 
 ## Golden images

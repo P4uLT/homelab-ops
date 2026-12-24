@@ -29,6 +29,14 @@
         update_cache: true
         cache_valid_time: 3600
 
+    # The first NFS mount starts this service itself and prints a systemd
+    # notice. lae.proxmox reads any pvesh error output as a failure.
+    - name: Start the NFS status monitor before the storages
+      ansible.builtin.systemd_service:
+        name: rpc-statd.service
+        state: started
+      when: pve_storages | default([]) | selectattr('type', 'equalto', 'nfs') | list | length > 0
+
     - name: Include lae.proxmox
       ansible.builtin.include_role:
         name: lae.proxmox
