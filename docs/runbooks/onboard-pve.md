@@ -84,11 +84,12 @@ The first convergence upgrades the whole node, because it adds a
 repository.
 
 1. Run the local checks: `task verify`.
-2. Preview the changes: `task ansible:converge-check HOST=NODE`. Set
+2. Skip the preview on a new node: check mode can't install
+   `python3-debian`, and the next task needs it. On a node that has
+   already converged, preview the changes with
+   `task ansible:converge-check HOST=NODE`. Set
    `HOST=grp_servers_proxmox` only when you intend to target every PVE
-   node. The preview is for a node that has already converged: check
-   mode can't install `python3-debian`, and the next task needs it. A
-   new node skips it.
+   node.
 3. Converge without storages:
 
    ```sh
