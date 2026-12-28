@@ -312,7 +312,7 @@ tasks:
   # and, for lxc with a node, against the node itself. Plan mode writes
   # the recipe list build-all runs and reports the registered versions.
   # The build arguments reach the gate as one %q-quoted YAML scalar:
-  # ansible-core 2.21 YAML-parses a -e value, so a raw string with
+  # ansible-core YAML-parses a -e value, so a raw string with
   # spaces arrives truncated.
   release-gate:
     internal: true
