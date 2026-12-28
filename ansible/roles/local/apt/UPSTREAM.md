@@ -27,6 +27,7 @@ Upstream platform declarations don't establish live compatibility here.
 - Accept package names and native dictionaries in local argument specifications.
 - Use qualified module names and normalize YAML through `ansible-lint`.
 - Replace list-to-boolean conditions with length checks for Ansible compatibility.
+- Select the Debian security origin by codename. The upstream allowed-origins default compares a codename with the archive suite, so it matches nothing on Debian.
 - Preserve the native null allowed-origins option when rendering unattended-upgrade configuration.
 - Guard cleanup operations when disabled. An empty package operation must not run as an installation.
 - Handle package holds only when requested. Compare complete package names and use argument lists for commands.

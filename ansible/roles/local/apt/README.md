@@ -40,6 +40,7 @@ These controls are off by default:
 Repository, key, preference, proxy, remount, and timer inputs retain their native upstream meanings.
 Use inventory to request them explicitly.
 To configure automatic updates, select `apt_manage_config`, `apt_periodic`, and `apt_unattended_upgrades` together.
+By default, only the Debian security origin is selected.
 Review origins, schedules, cleanup, and reboot settings before enabling them.
 
 Disabling a control leaves existing files and services in place.

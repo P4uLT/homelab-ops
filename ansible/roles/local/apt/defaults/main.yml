@@ -66,12 +66,13 @@ apt_auto_clean_interval: 0
 # enable unattended-upgrades
 apt_unattended_upgrades: false
 # list of origins patterns to control which packages are upgraded
-# replaces allowed-origins, kept for compatibility
-apt_unattended_upgrades_origins: []
-# List of allowed-origins, default value kept for compatibility
-# set to null to use origins-pattern
-apt_unattended_upgrades_allowed:
-  - ${distro_id}:${distro_codename}-security
+# The default takes security updates only, like the image policy.
+apt_unattended_upgrades_origins:
+  - origin=Debian,codename=${distro_codename}-security,label=Debian-Security
+# List of allowed-origins, added to the patterns
+# An entry matches the archive suite. Debian publishes security updates under
+# the suite stable-security, so a codename such as trixie-security never matches.
+apt_unattended_upgrades_allowed: []
 # list of packages to not update (regexp are supported)
 apt_unattended_upgrades_blacklist: []
 # Split the upgrade into the smallest possible chunks so that
