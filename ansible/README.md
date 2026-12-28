@@ -135,9 +135,8 @@ Use `HOST=grp_servers_proxmox` only for an intended group-wide run.
 and one file per topic. Keep a single-command check in one file.
 
 A host that fails in one play takes no part in the next ones. When every host of
-a play fails, the whole run stops. For example, a failed convergence of the only
-Proxmox node also keeps the Docker play from every other host. To run one topic
-alone, pass its file to `task ansible:playbook`.
+a play fails, the whole run stops, and the later plays reach no host. To run one
+topic alone, pass its file to `task ansible:playbook`.
 
 | Layer | Content | Target |
 | --- | --- | --- |
@@ -150,8 +149,10 @@ To place a play, ask who receives it:
   that group.
 - Each host chooses it: use `services`, and target a `grp_services_*` group.
 
-The Proxmox convergence sits in `system`. It configures the node itself, and
-every node receives it, so there's nothing to opt into.
+The Proxmox convergence sits in `servers/system/`, because every node receives
+it. `site.yml` doesn't run it: a node converges only when you name it, with
+`task ansible:converge HOST=<node>`. A failed convergence can't stop the other
+plays of `site.yml`. The nodes still receive the admin account from `site.yml`.
 
 Accounts follow the same split:
 
