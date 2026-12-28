@@ -321,7 +321,7 @@ tasks:
       vars: [RECIPE]
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e image_release_mode=gate
           -e image_release_root={{.ROOT_DIR | shellQuote}}
           -e image_release_recipe={{.RECIPE | shellQuote}}
@@ -340,7 +340,7 @@ tasks:
       vars: [PLAN_FILE]
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e image_release_mode=plan
           -e image_release_root={{.ROOT_DIR | shellQuote}}
           -e image_release_plan_file={{.PLAN_FILE | shellQuote}}
@@ -356,7 +356,7 @@ tasks:
       vars: [RECIPE]
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e image_release_mode=ids
           -e image_release_root={{.ROOT_DIR | shellQuote}}
           -e image_release_recipe={{.RECIPE | shellQuote}}
@@ -384,7 +384,7 @@ tasks:
     dir: ansible
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e image_upload_root={{.ROOT_DIR | shellQuote}}
           -e image_upload_image={{.IMAGE | shellQuote}}
           -e image_upload_host={{.HOST | shellQuote}}
@@ -413,7 +413,7 @@ tasks:
     dir: ansible
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e image_register_root={{.ROOT_DIR | shellQuote}}
           -e image_register_manifest={{.MANIFEST_PATH | shellQuote}}
           -e image_register_host={{.HOST | shellQuote}}
@@ -445,7 +445,7 @@ tasks:
     dir: ansible
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e image_qualify_root={{.ROOT_DIR | shellQuote}}
           -e image_qualify_manifest={{.MANIFEST_PATH | shellQuote}}
           -e image_qualify_host={{.HOST | shellQuote}}
@@ -681,7 +681,7 @@ tasks:
 
   # The comparison play reads the two fact files after Packer. It runs from
   # ansible/, the way every play runs: uv, the project config, no inventory
-  # secret. -i localhost, and the limit pick the comparison play only.
+  # secret. The controller inventory and the limit pick the comparison play only.
   check-image-compare:
     internal: true
     dir: ansible
@@ -692,7 +692,7 @@ tasks:
         {{- end}}
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e work_directory={{.WORK_DIR | shellQuote}}
           {{.RECORDS_VAR}}
           playbooks/oper/image_check.yml
@@ -765,12 +765,12 @@ tasks:
 
   # The comparison play reads the two side files after Packer. It runs from
   # ansible/, the way every play runs: uv, the project config, no inventory
-  # secret. -i localhost, and the limit pick the comparison play only.
+  # secret. The controller inventory and the limit pick the comparison play only.
   compare-images-compare:
     internal: true
     dir: ansible
     cmds:
       - cmd: >-
-          uv run ansible-playbook -i localhost, --limit localhost
+          uv run ansible-playbook -i inventory/controller.yml --limit localhost
           -e work_directory={{.WORK_DIR | shellQuote}}
           playbooks/oper/image_compare.yml

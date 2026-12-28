@@ -2,8 +2,8 @@
 ---
 # Image comparison: the guest half and the comparison half of task
 # packer:compare-images. Packer calls the guest play once per side through
-# its SSH proxy. Task runs the comparison play after Packer, with -i
-# localhost,, so no inventory secret loads. --limit picks one play per run.
+# its SSH proxy. Task runs the comparison play after Packer, with the
+# controller inventory, so no secret loads. --limit picks one play per run.
 - name: Read the sections of one image side
   hosts: grp_image_checks
   become: true

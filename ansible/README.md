@@ -11,6 +11,7 @@ maintenance, image builds, and machine onboarding.
 | `requirements.yml` | Role and collection pins for Galaxy |
 | `inventory/servers/` | Managed machines. `groups.yml` defines the tree and `hosts.yml` defines membership. Workload roots generate inventory fragments for Terraform-created LXC containers and VM workloads with the `ansible` capability |
 | `inventory/builders/` | Packer build targets, one inventory alias per image |
+| `inventory/controller.yml` | The machine that runs Ansible, without secrets. The image tasks use it with the project's Python |
 | `inventory/*/group_vars/` | Variables beside each inventory. Each group directory contains `vars.yml`, `secrets.sops.yaml`, or both |
 | `playbooks/site.yml` | Server [layers](#layers), in order: `servers/system/`, then `servers/services/` |
 | `playbooks/image.yml` | Image build chain: `image/base.yml`, `image/services/<name>.yml`, and `image/stacks/<name>.yml` |
