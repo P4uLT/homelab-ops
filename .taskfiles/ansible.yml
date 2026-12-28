@@ -56,7 +56,7 @@ tasks:
       - uv run ansible-playbook playbooks/oper/sops_canary_check.yml
 
   run:
-    desc: Run the verification playbook against localhost
+    desc: Check the shell directories and the inventory populations, on localhost
     cmds:
       - uv run ansible-playbook playbooks/verify.yml
 

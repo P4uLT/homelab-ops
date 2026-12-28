@@ -55,7 +55,9 @@ ansible/
 ```
 
 - Classify server groups by maintenance policy, then system type and operating system when needed.
-- Keep mutable and immutable server membership disjoint. Give each group name one identity within its inventory.
+- Put each host in exactly one population, mutable or immutable. Run `task ansible:run` after an inventory change.
+- When a machine type exists in both populations, name the population in its group, as in `grp_servers_mutable_lxc`.
+- Give each group name one identity within its inventory.
 - Keep image builders in their separate inventory. Packer carries artifact inheritance, not Ansible group inheritance.
 - A group rename includes its `group_vars`, generated inventory template, and play targets.
 - Shared Proxmox plays read credentials from each node's own variable. Don't use Jarvis credentials for another node.

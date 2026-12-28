@@ -12,10 +12,10 @@ maintenance, image builds, and machine onboarding.
 | `inventory/servers/` | Managed machines. `groups.yml` defines the tree and `hosts.yml` defines membership. Workload roots generate inventory fragments for Terraform-created LXC containers and VM workloads with the `ansible` capability |
 | `inventory/builders/` | Packer build targets, one inventory alias per image |
 | `inventory/*/group_vars/` | Variables beside each inventory. Each group directory contains `vars.yml`, `secrets.sops.yaml`, or both |
-| `playbooks/site.yml` | Server system configuration and opt-in services |
+| `playbooks/site.yml` | Server [layers](#layers), in order: `servers/system/`, then `servers/services/` |
 | `playbooks/image.yml` | Image build chain: `image/base.yml`, `image/services/<name>.yml`, and `image/stacks/<name>.yml` |
 | `playbooks/onboard.yml` | Removal of the enterprise repositories of a Proxmox node, one-time account creation, access verification, and password-login closure |
-| `playbooks/verify.yml` | Local verification |
+| `playbooks/verify.yml` | Local checks: the shell directories, and one [population](#populations) per host |
 | `playbooks/oper/image_check.yml` | Image check plays: assert one clone per Packer call, compare the two clones after the run |
 | `playbooks/oper/image_compare.yml` | Image compare plays: read one side per Packer call, compare the two sides after the run |
 | `roles/`, `collections/` | Tracked `local/` content and pinned, ignored `vendors/` content. Collection vendor markers remain tracked |
@@ -64,15 +64,30 @@ without masking it. Omitted actions leave existing settings unchanged.
 
 ## Populations
 
-A population says how the machine changes:
+A population says how a machine changes. Each host belongs to exactly one.
 
-- **Mutable:** maintained in place. Ansible changes the running system.
-- **Immutable:** rebuilt from an image. Change the image, then replace the
-  machine. Two changes still reach the running system: automatic Debian security
-  updates, and the services the host opts into.
+| Population | How it changes | Machine types |
+| --- | --- | --- |
+| `grp_servers_mutable` | Maintained in place. Ansible changes the running system | `grp_servers_mutable_lxc`, `grp_servers_proxmox` |
+| `grp_servers_immutable` | Rebuilt from an image. Change the image, then replace the machine | `grp_servers_immutable_lxc`, `grp_servers_immutable_vm` |
 
-When a machine type exists in both populations, the group name says which one,
-as in `grp_servers_mutable_lxc` and `grp_servers_immutable_lxc`.
+Two changes still reach a running immutable workload: automatic Debian security
+updates, and the services it opts into.
+
+When a machine type exists in both populations, its group name says which one.
+`grp_servers_mutable_lxc` and `grp_servers_immutable_lxc` both hold containers.
+A type with one population keeps the short name, as in `grp_servers_proxmox`.
+
+`task ansible:run` fails on a host in neither population, or in both. System
+plays target populations, so they would skip a host in neither without a word.
+To fix the failure:
+
+- For a machine set up by hand, put its leaf group under one population in
+  `inventory/servers/groups.yml`.
+- For a Terraform workload, apply its root again, with owner approval, to write
+  the inventory fragment.
+
+The machine types differ in how Ansible reaches and configures them:
 
 - **Image-derived workloads:** Terraform clones a Packer image and generates
   one leaf per workload under its system type group. Containers sit in
@@ -83,10 +98,8 @@ as in `grp_servers_mutable_lxc` and `grp_servers_immutable_lxc`.
   reach a VM. A VM keeps SSH and stores its address in the leaf's encrypted
   variables. The image defines the OS baseline. Rebuild to change it instead
   of upgrading the OS in place. Follow [Provision an LXC workload](../docs/runbooks/provision-pve-ct.md).
-- **Mutable servers:** `grp_servers_mutable` contains `grp_servers_mutable_lxc`
-  and `grp_servers_proxmox`. Debian LXC hosts use
-  `grp_servers_mutable_lxc_debian` for package policy. Proxmox nodes don't join
-  that group.
+- **Mutable servers:** Debian LXC hosts use `grp_servers_mutable_lxc_debian` for
+  package policy. Proxmox nodes don't join that group.
 - **Manual Debian LXC:** use a leaf such as `grp_servers_mutable_lxc_<host>`
   under `grp_servers_mutable_lxc_debian`.
 
@@ -103,9 +116,9 @@ kernel takes effect at reboot. Compare the running kernel (`uname -r`)
 with the installed kernel packages (`dpkg -l 'linux-image-*'`). Containers
 use the Proxmox node's kernel and don't need a separate reboot to load it.
 
-Mutable and immutable membership must be disjoint. Group names must be unique
-within an inventory. Packer defines artifact inheritance across separate
-builder and server inventories, without Ansible group inheritance.
+Group names must be unique within an inventory. Packer defines artifact
+inheritance across separate builder and server inventories, without Ansible
+group inheritance.
 
 Before system configuration, `playbooks/servers/system/workload_preflight.yml`
 checks each workload. A VM needs an explicit, nonblank address, stored in the
@@ -126,10 +139,17 @@ takes no part in the next.
 
 | Layer | Content | Target |
 | --- | --- | --- |
-| `system` | The platform of the host | A maintenance population |
+| `system` | The platform of the host | A population or machine type group |
 | `services` | A capability the host adds | An opt-in `grp_services_*` group |
 
-The Proxmox convergence sits in `system`, because it describes the node.
+To place a play, ask who receives it:
+
+- Every host of a population or machine type needs it: use `system`, and target
+  that group.
+- Each host chooses it: use `services`, and target a `grp_services_*` group.
+
+The Proxmox convergence sits in `system`. It configures the node itself, and
+every node receives it, so there's nothing to opt into.
 
 ## Services
 
@@ -168,6 +188,10 @@ SOPS canary, and `verify.yml`. Syntax checks cover every entry point,
 the image one with its builders inventory. The verification playbook uses
 `inventory/servers` on localhost without connection credentials.
 The canary requires the age key. Without it, inventory loading fails.
+
+After an inventory change, `task ansible:run` runs `verify.yml` alone. It checks
+that each host has one [population](#populations).
+
 `task verify` also checks docs, Terraform, and Packer without managed-host contact.
 
 Local checks don't apply packages or services to managed machines.

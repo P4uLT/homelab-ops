@@ -8,7 +8,7 @@ onboarding, storage changes, and builds. Check mode can also change the node.
 
 ## Inventory and secrets
 
-1. Add `grp_servers_proxmox_<node>` to
+1. Add `grp_servers_proxmox_<node>` under `grp_servers_proxmox` in
    `ansible/inventory/servers/groups.yml`, then add the hostname to
    `hosts.yml`.
 2. Store `ansible_host` in the node group's `secrets.sops.yaml` file.
@@ -16,6 +16,8 @@ onboarding, storage changes, and builds. Check mode can also change the node.
    password.
 3. Store the shared PVE host-plane variables (the storages) in
    `ansible/inventory/servers/group_vars/grp_servers_proxmox/secrets.sops.yaml`.
+4. Run `task ansible:run`. It contacts no managed host, and fails when a host
+   isn't in exactly one [population](../../ansible/README.md#populations).
 
 ## SSH access
 

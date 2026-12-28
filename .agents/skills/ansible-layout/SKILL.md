@@ -43,6 +43,7 @@ the most to unpick.
 - a whole application, in the build track only, because it changes the
   artifact.
 - the wiring of one population, which belongs to the platform of the hosts.
+  Every host of that population receives it, so there's nothing to opt into.
   The play targets the population itself, not a service group.
 
 ## The inventory is the exclusion

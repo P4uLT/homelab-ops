@@ -1,6 +1,7 @@
 # code: language=ansible
 ---
-# Verification playbook: the executable proof of the shell.
+# Verification playbook: the executable proof of the shell, and of one
+# maintenance population per host.
 # Runs on the controller over a local connection: no managed host, no SSH,
 # no become, no credentials. Entry point: task ansible:verify.
 - name: Verify the Ansible shell is alive on the controller
