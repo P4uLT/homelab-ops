@@ -37,7 +37,7 @@ These controls are off by default:
 | `apt_unattended_upgrades` | Install and configure unattended upgrades |
 | `apt_periodic` | Enable periodic operations in the managed APT configuration |
 
-Repository, key, preference, proxy, remount, and timer inputs retain their native upstream meanings.
+Preference, proxy, remount, and timer inputs retain their native upstream meanings.
 Use inventory to request them explicitly.
 To configure automatic updates, select `apt_manage_config`, `apt_periodic`, and `apt_unattended_upgrades` together.
 By default, only the Debian security origin is selected.
@@ -45,8 +45,35 @@ Review origins, schedules, cleanup, and reboot settings before enabling them.
 
 Disabling a control leaves existing files and services in place.
 It doesn't undo configuration from an earlier apply or another tool.
-Repository tasks retain legacy `apt_key` and `apt_repository` modules.
-Review signing-key scope before enabling them. Their deprecation needs a future compatibility review.
+
+## Repositories
+
+`apt_repositories` writes one deb822 `.sources` file per entry, with
+`ansible.builtin.deb822_repository`. The key belongs to the entry, in `signed_by`:
+
+```yaml
+apt_repositories:
+  - name: docker
+    uris: [https://download.docker.com/linux/debian]
+    suites: [trixie]
+    components: [stable]
+    signed_by: https://download.docker.com/linux/debian/gpg
+```
+
+An empty list, the default, changes nothing on the host.
+
+On a host that already has the repository in the one-line format:
+
+- The role removes `/etc/apt/sources.list.d/<name>.list`, the file with the same
+  name as the entry.
+- Remove a one-line source under any other name first, in `sources.list` too.
+  When both describe one repository with different keys, APT stops with
+  `Conflicting values set for option Signed-By`, and the role can't repair it.
+- An old key in `/etc/apt/keyrings` or `/etc/apt/trusted.gpg.d` stays. Remove it
+  when no other source needs it.
+
+The first check-mode run fails when `python3-debian` is missing, because the
+module needs it.
 
 ## Cache freshness
 

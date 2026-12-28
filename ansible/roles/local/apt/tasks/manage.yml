@@ -1,8 +1,7 @@
 ---
-- name: Configure requested signing keys
-  ansible.builtin.include_tasks: keys.yml
 - name: Configure requested repositories
   ansible.builtin.include_tasks: repositories.yml
+  when: apt_repositories | length > 0
 - name: Configure requested package preferences
   ansible.builtin.include_tasks: preferences.yml
 - name: Manage requested packages

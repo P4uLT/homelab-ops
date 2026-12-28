@@ -1,10 +1,38 @@
 ---
-- name: Adding apt repository
-  ansible.builtin.apt_repository:
-    codename: "{{ item.codename | default(omit) }}"
-    filename: "{{ item.filename | default(omit) }}"
-    mode: "{{ item.mode | default(omit) }}"
-    repo: "{{ item.repo | default(omit) }}"
+- name: Install the deb822 prerequisite
+  ansible.builtin.apt:
+    name: python3-debian
+    state: present
+    install_recommends: false
+
+- name: Manage deb822 repositories
+  ansible.builtin.deb822_repository:
+    name: "{{ item.name }}"
+    types: "{{ item.types | default(omit) }}"
+    uris: "{{ item.uris | default(omit) }}"
+    suites: "{{ item.suites | default(omit) }}"
+    components: "{{ item.components | default(omit) }}"
+    architectures: "{{ item.architectures | default(omit) }}"
+    signed_by: "{{ item.signed_by | default(omit) }}"
+    enabled: "{{ item.enabled | default(omit) }}"
     state: "{{ item.state | default(omit) }}"
-    update_cache: "{{ item.update_cache | default('yes') }}"
-  with_items: "{{ apt_repositories }}"
+  loop: "{{ apt_repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: apt_repositories_result
+
+# APT stops when both formats describe one repository with different keys.
+- name: Remove the one-line source of the same name
+  ansible.builtin.file:
+    path: "/etc/apt/sources.list.d/{{ item.name }}.list"
+    state: absent
+  loop: "{{ apt_repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: apt_repositories_legacy
+
+# The repository module leaves the package index alone.
+- name: Refresh the package index after a repository change
+  ansible.builtin.apt:
+    update_cache: true
+  when: apt_repositories_result is changed or apt_repositories_legacy is changed

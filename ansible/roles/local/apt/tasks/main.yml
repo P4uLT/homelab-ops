@@ -8,6 +8,19 @@
     quiet: true
   tags: always
 
+# An incomplete source file stops every APT command on the host.
+- name: Validate the requested repositories
+  ansible.builtin.assert:
+    that:
+      - item.state | default('present') == 'absent' or item.uris | default([]) | length > 0
+      - item.state | default('present') == 'absent' or item.suites | default([]) | length > 0
+    fail_msg: "Set uris and suites for the repository {{ item.name }}, or set its state to absent."
+    quiet: true
+  loop: "{{ apt_repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  tags: always
+
 - name: Configure requested APT settings
   ansible.builtin.import_tasks: config.yml
   tags:

@@ -33,7 +33,8 @@ Upstream platform declarations don't establish live compatibility here.
 - Handle package holds only when requested. Compare complete package names and use argument lists for commands.
 - Read existing holds in check mode without changing them.
 - Apply the recommendation setting to dependency and Debian package installation without changing global APT policy.
-- Retain upstream repository, key, preference, proxy, remount, and timer capabilities without enabling them for existing callers.
+- Write repositories with `ansible.builtin.deb822_repository`. Drop `apt_keys` and the one-line repository entries, because `ansible-core` 2.25 removes both upstream modules.
+- Retain upstream preference, proxy, remount, and timer capabilities without enabling them for existing callers.
 
 Read the [role contract](README.md) before changing these controls.
 Compare future source updates with the pinned tree and reapply each intentional difference explicitly.
