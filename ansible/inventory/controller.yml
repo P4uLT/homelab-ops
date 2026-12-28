@@ -1,0 +1,11 @@
+---
+# The machine that runs Ansible, for the plays that need no server inventory.
+# The project environment provides its Python. Discovery could pick a version
+# manager shim for a Python that this project doesn't activate.
+# Set this on the host, not on a play: a play variable would also reach the
+# nodes that a play delegates to.
+all:
+  hosts:
+    localhost:
+      ansible_connection: local
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"

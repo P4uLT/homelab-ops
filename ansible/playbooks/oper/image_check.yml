@@ -2,7 +2,7 @@
 ---
 # Image check: the guest half and the comparison half of task packer:check-image.
 # Packer calls the guest play once per clone through its SSH proxy. Task runs
-# the comparison play after Packer, with -i localhost,, so no inventory secret
+# the comparison play after Packer, with the controller inventory, so no secret
 # loads. --limit picks one play per run, the way image.yml picks one image.
 - name: Assert the state of one check clone
   hosts: grp_image_checks
