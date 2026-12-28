@@ -5,6 +5,3 @@
 # built by hand alike: the group decides, the population doesn't.
 - name: Import the Docker service
   ansible.builtin.import_playbook: docker.yml
-
-- name: Import the Proxmox convergence
-  ansible.builtin.import_playbook: proxmox.yml

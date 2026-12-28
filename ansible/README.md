@@ -108,6 +108,18 @@ Convergence requires `HOST`, as in `task ansible:converge HOST=jarvis` or
 `task ansible:converge-check HOST=jarvis`.
 Use `HOST=grp_servers_proxmox` only for an intended group-wide run.
 
+## Layers
+
+`playbooks/site.yml` runs the layers in order. A host that fails in one layer
+takes no part in the next.
+
+| Layer | Content | Target |
+| --- | --- | --- |
+| `system` | The platform of the host | A maintenance population |
+| `services` | A capability the host adds | An opt-in `grp_services_*` group |
+
+The Proxmox convergence sits in `system`, because it describes the node.
+
 ## Services
 
 Service membership is opt-in and independent of maintenance populations.

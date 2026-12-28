@@ -4,6 +4,7 @@
 # Mutable systems receive the admin account and their population's policy.
 # The APT policy belongs to Debian LXC systems.
 # The container settings belong to the containers alone.
+# The Proxmox convergence belongs to the nodes alone.
 - name: Import the workload preflight
   ansible.builtin.import_playbook: workload_preflight.yml
 
@@ -15,3 +16,6 @@
 
 - name: Import the container network settings
   ansible.builtin.import_playbook: networkd.yml
+
+- name: Import the Proxmox convergence
+  ansible.builtin.import_playbook: proxmox.yml
