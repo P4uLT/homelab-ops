@@ -38,6 +38,7 @@ Upstream platform declarations don't establish live compatibility here.
 
 Read the [role contract](README.md) before changing these controls.
 Compare future source updates with the pinned tree and reapply each intentional difference explicitly.
-Preserve the license, copyright notice, native input schemas, and current callers.
+Preserve the license, copyright notice, and current callers.
+Preserve the native input schemas, except for `apt_repositories` and `apt_keys`.
 Run caller syntax checks, production-profile lint, and `task verify` after an update.
 Managed-host behavior and idempotence require separate owner-approved verification.

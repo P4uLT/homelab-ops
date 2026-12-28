@@ -5,7 +5,7 @@ Manage Advanced Package Tool (APT) packages with a local copy of WeAreInteractiv
 ## Source and ownership
 
 Read [provenance and local changes](UPSTREAM.md) for the source revision and maintenance policy.
-The role retains upstream tasks, templates, and native inputs.
+Except for [repositories](#repositories), the role retains upstream tasks, templates, and native inputs.
 The upstream [MIT license and copyright notice](LICENSE) apply to the adopted code.
 
 Inventory selects packages, repositories, cleanup, and upgrades.
@@ -16,6 +16,7 @@ Docker and Proxmox retain their vendor repository and key management.
 
 Read the [defaults](defaults/main.yml) and [argument specifications](meta/argument_specs.yml).
 The [upstream documentation](https://github.com/weareinteractive/ansible-apt/blob/dc45f75895188d0b66c198690e30d07164af2977/README.md) describes the native schemas.
+It doesn't apply to `apt_repositories`, which has a local schema.
 
 Existing callers keep `apt_packages`, `apt_upgrade`, and `apt_cache_valid_time`.
 Package entries accept names or upstream dictionaries of package options.
@@ -40,7 +41,7 @@ These controls are off by default:
 Preference, proxy, remount, and timer inputs retain their native upstream meanings.
 Use inventory to request them explicitly.
 To configure automatic updates, select `apt_manage_config`, `apt_periodic`, and `apt_unattended_upgrades` together.
-By default, only the Debian security origin is selected.
+By default, `apt_unattended_upgrades_origins` selects only the Debian security origin.
 Review origins, schedules, cleanup, and reboot settings before enabling them.
 
 Disabling a control leaves existing files and services in place.
@@ -62,18 +63,26 @@ apt_repositories:
 
 An empty list, the default, changes nothing on the host.
 
-On a host that already has the repository in the one-line format:
+Each entry needs `name`, `uris`, and `suites`. Without them, the role fails before
+it changes the host. To remove a repository and its downloaded key, keep `name`
+and set `state: absent`. The [argument specifications](meta/argument_specs.yml)
+list the other fields.
 
-- The role removes `/etc/apt/sources.list.d/<name>.list`, the file with the same
-  name as the entry.
-- Remove a one-line source under any other name first, in `sources.list` too.
-  When both describe one repository with different keys, APT stops with
-  `Conflicting values set for option Signed-By`, and the role can't repair it.
-- An old key in `/etc/apt/keyrings` or `/etc/apt/trusted.gpg.d` stays. Remove it
-  when no other source needs it.
+When `python3-debian` is missing, a check-mode run with repositories fails. Check
+mode doesn't install the package, and the module needs it.
 
-The first check-mode run fails when `python3-debian` is missing, because the
-module needs it.
+### Replace a one-line source
+
+The role removes `/etc/apt/sources.list.d/<name>.list`, the file with the same
+name as the entry. Handle any other source of the same repository by hand:
+
+1. Before you apply the role, remove the source from `sources.list` and from any
+   `.list` file with another name. If its key differs, APT stops with
+   `Conflicting values set for option Signed-By`, and the role can't repair it.
+2. Apply the role.
+3. If no source needs the old key, remove it from `/etc/apt/keyrings` or
+   `/etc/apt/trusted.gpg.d`. Check `Signed-By` in `<name>.sources` first, because
+   the role also stores downloaded keys in `/etc/apt/keyrings`.
 
 ## Cache freshness
 
