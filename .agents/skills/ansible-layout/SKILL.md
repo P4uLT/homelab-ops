@@ -1,70 +1,110 @@
 ---
 name: ansible-layout
-description: Decide where an Ansible play, layer, or file belongs, and how the playbook tree is shaped. Use when adding a playbook or a layer, when a change could live in several places, or when the tree stops being readable.
+description: Decides where an Ansible play, inventory group, or file belongs, what to call it, and how to prove a move offline. Use when adding a host or a machine type (a VPS, a container, a Raspberry Pi), when adding, moving, or renaming a play or an inventory group, or when choosing which hosts receive a service, an account, or a package policy.
 ---
 
 # Ansible layout
 
-- **In scope:** the shape of the playbook tree. Tracks, layers, routers, and
-  where content belongs.
+- **In scope:** the playbook tree and the inventory groups. Where content
+  belongs, who receives it, and what it's called.
 - **Out of scope:** role internals. That's `ansible-roles`.
+
+Read [Populations](../../../ansible/README.md#populations) and
+[Layers](../../../ansible/README.md#layers) first. They describe the current
+groups. This skill says how to change them.
+
+## Place the change
+
+Ask who receives it.
+
+| Who receives it | Layer | The play targets |
+| --- | --- | --- |
+| Every host of one population or machine type | `servers/system/` | That group |
+| Several machine types, but not a whole population | `servers/system/` | `grp_system_<component>`, with each type as a child |
+| Each host that opts in | `servers/services/` | `grp_services_<name>` |
+| Every clone of an image | `image/` | The builder groups |
+
+- **A service group takes hosts from both populations.** An immutable container
+  or VM can join one, and the play then configures the running system. In
+  `groups.yml`, add its generated leaf group as a child. The OpenTofu template
+  needs no change. Put the service in the image only when every clone needs it.
+- **A service group lists the hosts that opt in.** When only some containers
+  need the service, add those hosts, not their machine type group.
+- **A new group needs its own host list.** If an existing group holds the same
+  hosts, target that one.
+- **Variables follow the group the play targets.** When a second machine type
+  receives a component, move its `group_vars` to the shared group. Otherwise
+  the play reaches the new hosts without its values.
+- **A whole application** belongs to the build track only, because it changes
+  the artifact.
+
+## Name it
+
+- `grp_servers_*` says what a machine is. `grp_system_*` and `grp_services_*`
+  say what it receives.
+- A machine type takes the short name, as in `grp_servers_proxmox`. Add the
+  population only when the type exists in both, as in
+  `grp_servers_mutable_lxc`.
+- Name a playbook for its topic, like the role it calls:
+  `system/admin_account.yml`. The group that the play targets takes the same
+  word: `system/apt.yml` targets `grp_system_apt`.
+- Start a play name with a verb: `Apply the Debian LXC package policy`.
+
+Example: a Raspberry Pi, maintained in place, joins the hosts that receive the
+apt policy.
+
+```yaml
+all:
+  children:
+    grp_servers:
+      children:
+        grp_servers_mutable:
+          children:
+            grp_servers_rpi:       # one population, so the short name
+    grp_system_apt:                # the apt play targets this group
+      children:
+        grp_servers_mutable_lxc_debian:
+        grp_servers_rpi:
+```
+
+## Accounts
+
+- The admin account is for logins, by people and by Ansible. It belongs to
+  `system/admin_account.yml`, and `admin_users` declares it.
+- A service account runs one service. The package or the vendor role creates it,
+  so the play adds no `user` task. Write one only when neither creates the
+  account, in the play that installs the service. Keep it out of `admin_users`.
 
 ## Two tracks, for one hard reason
 
-A build track and a server track, each with its own entry point and its own
-inventory. The reason isn't tidiness. The build seals an artifact, and that
-step wipes the machine identity. If the server entry point could reach it, one
-mistaken host limit would destroy a live machine. The split makes the
-destructive play unreachable, and neither a tag nor a filter can promise that.
+The build track and the server track each have an entry point and an inventory.
+The build seals an artifact, and that step wipes the machine identity. If the
+server entry point could reach it, one mistaken host limit would destroy a live
+machine. Neither a tag nor a filter gives that protection.
+
+A role serves both tracks, so a clone and a host run the same code. The values
+live in the inventory of each track. Call the vendor directly.
 
 ## A layer is a directory behind a router
 
-A layer holds one file per concern, and an `all.yml` router imports them in
-order. Each file is a play, or a sub-router when the concern has steps. The
-payoff: a topic is found by its name, and it runs alone.
-
-Split when finding a topic means reading the file, or when a topic is run and
-changed on its own. Split a directory when it holds steps, so the category
-router names the thing rather than one of its steps.
-
-Keep a check as one file. It runs as one command, and a router over two checks
-adds navigation without helping anyone.
-
-## Name each layer for its audience
-
-Every layer answers one question: who receives this. The same word must mean
-the same thing in both tracks. A word that means two things reads as
-consistency while it hides a contradiction, and that's the fault that costs
-the most to unpick.
-
-- the base of a track. The artifact in one, the platform of the hosts in the
-  other.
-- the additions a host opts into.
-- a whole application, in the build track only, because it changes the
-  artifact.
-- the wiring of one population, which belongs to the platform of the hosts.
-  Every host of that population receives it, so there's nothing to opt into.
-  The play targets the population itself, not a service group.
+A layer holds one file per topic, and an `all.yml` router imports them in order.
+Each file is a play, or a sub-router when the topic has steps. Split a file when
+a topic is run and changed on its own. Keep a check as one file, because it runs
+as one command.
 
 ## The inventory is the exclusion
 
-A play names a group. A host that must not receive it stays out of that group.
-Never a guard in the code that skips a family of hosts. A skip is silent. A
-group that nothing joins is a group that nothing joins, and you can see it.
+A play names one group. A host that must not receive it stays out of that group.
+Don't subtract hosts in the pattern, and don't skip a family of hosts in the
+code. A skip is silent, and an empty group is visible.
 
-The corollary: a family group that everything receives is a trap. The day a
-machine of another kind joins it, the play reaches the wrong host. A host that
-belongs nowhere is just as bad. `task ansible:run` reports it.
-
-## One implementation, many callers
-
-A role serves the build track and the server track, so a clone and a host run
-the same code. The values live in the inventory of each track, under the names
-the caller expects. Call the vendor directly. A wrapper that asserts and
-imports earns nothing, and `ansible-roles` says why.
+A host in no population, or in two, fails `task ansible:run`.
 
 ## Traps that cost a fix
 
+- **`ansible_host` is defined in every play.** Ansible fills it with the host
+  name, so a missing address passes a check. Read the inventory value:
+  `hostvars[inventory_hostname].get('ansible_host', '') | length > 0`.
 - **A file or directory name that matches a public schema.** A file named
   `inventory.yml` is read as an inventory, and a directory named `profiles`
   collects editor errors. Rename it, or keep the path out of the scans.
@@ -77,20 +117,31 @@ imports earns nothing, and `ansible-roles` says why.
 - **A comment is prose.** The prose gate lints comments in YAML like anywhere
   else.
 
-## Proof without touching a machine
+## Prove a move offline
 
-A host limit is the selection, so a typo skips a play in silence.
-`--list-hosts` shows what a playbook would reach, offline, on any change. Use
-it after every move.
+The real inventory can hold one host, so most plays match nobody. Prove the
+change with a fake inventory, kept outside the repository.
 
-Then run the shell's own gates. The linter at its strict profile, and the
-syntax pass. A local connection for an inventory check, and a check-mode run
-before anything that changes state.
+1. Write one fake host per population and machine type, with `192.0.2.0/24`
+   addresses.
+2. Run these before the change, and keep the output. `FAKE` is the path of the
+   fake inventory:
 
-## The loop
+   ```sh
+   cd ansible
+   export ANSIBLE_VARS_ENABLED=host_group_vars   # skips the SOPS decryption
+   uv run ansible-playbook -i inventory/servers -i "$FAKE" playbooks/site.yml --list-hosts
+   uv run ansible-inventory -i inventory/servers -i "$FAKE" --host NAME
+   ```
 
-1. Name the layer by its audience, and the file by its topic.
-2. Write the reference first, so the tooling covers it.
-3. Move one thing at a time, and prove the targeting with `--list-hosts`.
-4. Update the page that owns the layout, then run the gates before claiming
-   the work is done.
+3. Check that baseline: exit code 0, and a play count above zero. A missing
+   vendor role fails both sides the same way, which looks like a match.
+4. Make the change, and run the same commands. Each play keeps its hosts, and
+   each host keeps its variables. Repeat for every entry point you touched.
+5. Search for the old names, `group_vars` directories and the OpenTofu inventory
+   template included.
+6. Run `task ansible:syntax`, `task ansible:lint`, and `task docs:check`. Update
+   `ansible/README.md`, then run `task verify`.
+
+This proves targeting and variables, not the effect on a machine. Check mode
+contacts the host and can change it, so get owner approval first.

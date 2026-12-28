@@ -1,6 +1,6 @@
 ---
 name: ansible-roles
-description: Audit, write, or review an Ansible role against the standard shape and the project's conventions. Use when adding a role, auditing a vendor role, or reviewing role variables, defaults, or metadata.
+description: Audits, writes, or reviews an Ansible role against the standard shape and the project's conventions. Use when a host needs a new package, setting, or service, when adding a role, when auditing a vendor role, or when reviewing role variables, defaults, or metadata.
 ---
 
 # Ansible roles
@@ -10,6 +10,11 @@ description: Audit, write, or review an Ansible role against the standard shape 
 - **Out of scope:** playbook layout, inventory design, secrets handling.
 
 ## The gate: does the role earn a directory
+
+First read the `defaults/main.yml` of the roles already in `roles/local/` and
+`roles/vendors/`. When their variables cover the need, set them in the
+`group_vars` of the target group and stop. A new role beside them would be a
+second implementation.
 
 A local role exists only when the need is **specific** and **no valid
 alternative exists**. Try this order, and stop at the first that fits.
