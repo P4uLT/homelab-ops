@@ -66,7 +66,7 @@ This requires owner approval.
 4. Check the admin account:
 
    ```sh
-   task ansible:playbook -- playbooks/servers/system/users.yml -l NODE
+   task ansible:playbook -- playbooks/servers/system/admin_account.yml -l NODE
    ```
 
    Expect `changed=0`, which says the account was already complete.

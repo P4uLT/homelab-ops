@@ -9,7 +9,7 @@
   ansible.builtin.import_playbook: workload_preflight.yml
 
 - name: Import the admin account
-  ansible.builtin.import_playbook: users.yml
+  ansible.builtin.import_playbook: admin_account.yml
 
 - name: Import the Debian LXC package policy
   ansible.builtin.import_playbook: apt.yml

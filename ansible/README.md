@@ -151,6 +151,14 @@ To place a play, ask who receives it:
 The Proxmox convergence sits in `system`. It configures the node itself, and
 every node receives it, so there's nothing to opt into.
 
+Accounts follow the same split:
+
+- `servers/system/admin_account.yml` manages the admin account, which people and
+  Ansible log in with. `admin_users` declares it, with `sudo` rights and a key.
+- A service account belongs to the play that installs the service. Use the one
+  its package or role creates before you add another. Keep it out of
+  `admin_users`.
+
 ## Services
 
 Service membership is opt-in and independent of maintenance populations.
