@@ -3,6 +3,10 @@
 # and group variables in the adjacent group_vars/ directory.
 # Names read grp_<scope>_<specifics>: the machine tree under grp_servers_*,
 # the opt-in service memberships under grp_services_*.
+#
+# mutable:   maintained in place. Ansible changes the running system.
+# immutable: rebuilt from an image. Change the image, then replace the machine.
+# When a machine type exists in both, the group name says which one.
 all:
   children:
     grp_servers:
@@ -20,9 +24,9 @@ all:
         grp_servers_mutable:
           children:
             # Mutable LXC workloads, with Debian package policy below.
-            grp_servers_lxc:
+            grp_servers_mutable_lxc:
               children:
-                grp_servers_lxc_debian:
+                grp_servers_mutable_lxc_debian:
             # Proxmox nodes own their package policy.
             grp_servers_proxmox:
               children:

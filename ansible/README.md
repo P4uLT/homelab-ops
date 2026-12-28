@@ -57,12 +57,22 @@ package policy stays separate.
 
 Docker and Proxmox use their vendor role interfaces and repository setup.
 
-The static `container_service_units` lists in `grp_servers_lxc` and
+The static `container_service_units` lists in `grp_servers_mutable_lxc` and
 `grp_image_builders_base` bind to `systemd_services` at the call site.
 They stop and disable `systemd-networkd-wait-online.service` when present,
 without masking it. Omitted actions leave existing settings unchanged.
 
 ## Populations
+
+A population says how the machine changes:
+
+- **Mutable:** maintained in place. Ansible changes the running system.
+- **Immutable:** rebuilt from an image. Change the image, then replace the
+  machine. Two changes still reach the running system: automatic Debian security
+  updates, and the services the host opts into.
+
+When a machine type exists in both populations, the group name says which one,
+as in `grp_servers_mutable_lxc` and `grp_servers_immutable_lxc`.
 
 - **Image-derived workloads:** Terraform clones a Packer image and generates
   one leaf per workload under its system type group. Containers sit in
@@ -73,11 +83,12 @@ without masking it. Omitted actions leave existing settings unchanged.
   reach a VM. A VM keeps SSH and stores its address in the leaf's encrypted
   variables. The image defines the OS baseline. Rebuild to change it instead
   of upgrading the OS in place. Follow [Provision an LXC workload](../docs/runbooks/provision-pve-ct.md).
-- **Mutable servers:** `grp_servers_mutable` contains `grp_servers_lxc` and
-  `grp_servers_proxmox`. Debian LXC hosts use `grp_servers_lxc_debian` for
-  package policy. Proxmox nodes don't join that group.
-- **Manual Debian LXC:** use a leaf such as `grp_servers_lxc_<host>` under
-  `grp_servers_lxc_debian`.
+- **Mutable servers:** `grp_servers_mutable` contains `grp_servers_mutable_lxc`
+  and `grp_servers_proxmox`. Debian LXC hosts use
+  `grp_servers_mutable_lxc_debian` for package policy. Proxmox nodes don't join
+  that group.
+- **Manual Debian LXC:** use a leaf such as `grp_servers_mutable_lxc_<host>`
+  under `grp_servers_mutable_lxc_debian`.
 
 Running workloads from these images install Debian security updates
 automatically. For other updates, including ordinary Debian fixes and
