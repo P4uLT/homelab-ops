@@ -5,22 +5,12 @@
 # apt_mails:
 #   - root
 #   - foo@dev.null
-# apt_keys:
-#   - id: 473041FA
-#     file: /tmp/apt.gpg
-#     data: "{{ lookup('file', 'apt.asc') }}"
-#     keyring: /etc/apt/trusted.gpg.d/debian.gpg
-#     keyserver: keyserver.ubuntu.com
-#     url: https://ftp-master.debian.org/keys/archive-key-6.0.asc
-#     validate_certs: yes
-#     state: present
 # apt_repositories:
-#   - codename: trusty
-#     filename: google-chrome
-#     mode: 0644
-#     repo: 'ppa:nginx/stable'
-#     state: present
-#     update_cache: yes
+#   - name: docker
+#     uris: [https://download.docker.com/linux/debian]
+#     suites: [trixie]
+#     components: [stable]
+#     signed_by: https://download.docker.com/linux/debian/gpg
 
 # The pinned apt module uses python3-apt, without requiring aptitude or pycurl.
 apt_dependencies:
@@ -66,12 +56,13 @@ apt_auto_clean_interval: 0
 # enable unattended-upgrades
 apt_unattended_upgrades: false
 # list of origins patterns to control which packages are upgraded
-# replaces allowed-origins, kept for compatibility
-apt_unattended_upgrades_origins: []
-# List of allowed-origins, default value kept for compatibility
-# set to null to use origins-pattern
-apt_unattended_upgrades_allowed:
-  - ${distro_id}:${distro_codename}-security
+# The default takes security updates only, like the image policy.
+apt_unattended_upgrades_origins:
+  - origin=Debian,codename=${distro_codename}-security,label=Debian-Security
+# List of allowed-origins, added to the patterns
+# An entry matches the archive suite. Debian publishes security updates under
+# the suite stable-security, so a codename such as trixie-security never matches.
+apt_unattended_upgrades_allowed: []
 # list of packages to not update (regexp are supported)
 apt_unattended_upgrades_blacklist: []
 # Split the upgrade into the smallest possible chunks so that
@@ -126,10 +117,8 @@ apt_unattended_upgrades_upgrade_timer_override:
 #   tmpfs:  remount tmp before running if mounted noexec
 #   rootfs: remount root filesystem r/w before running if mounted r/o
 apt_remount_filesystems: []
-# repositories to register
+# deb822 repositories to register, each with its own signing key
 apt_repositories: []
-# gpg keys for external repositories
-apt_keys: []
 # HTTP proxy server (optional)
 # apt_http_proxy_address:
 # HTTP pipeline depth (optional)

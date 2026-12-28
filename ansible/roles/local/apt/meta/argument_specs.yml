@@ -58,13 +58,44 @@ argument_specs:
       apt_repositories:
         type: list
         elements: dict
-        description: Native upstream repository definitions.
+        description: Repositories to manage in deb822 format.
         default: []
-      apt_keys:
-        type: list
-        elements: dict
-        description: Native upstream signing-key definitions.
-        default: []
+        options:
+          name:
+            type: str
+            required: true
+            description: Name of the .sources file and of the downloaded key.
+          types:
+            type: list
+            elements: str
+            choices: [deb, deb-src]
+            description: Package types. The module selects deb when unset.
+          uris:
+            type: list
+            elements: str
+            description: Archive base addresses. Required unless the state is absent.
+          suites:
+            type: list
+            elements: str
+            description: Suites or codenames. Required unless the state is absent.
+          components:
+            type: list
+            elements: str
+            description: Archive components.
+          architectures:
+            type: list
+            elements: str
+            description: Architectures to read.
+          signed_by:
+            type: str
+            description: Key URL, keyring path, fingerprint, or armored key block.
+          enabled:
+            type: bool
+            description: Whether APT reads the repository.
+          state:
+            type: str
+            choices: [present, absent]
+            description: Absent removes the .sources file and its downloaded key.
       apt_preferences:
         type: list
         elements: dict

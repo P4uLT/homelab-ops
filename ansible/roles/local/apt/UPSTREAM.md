@@ -27,15 +27,18 @@ Upstream platform declarations don't establish live compatibility here.
 - Accept package names and native dictionaries in local argument specifications.
 - Use qualified module names and normalize YAML through `ansible-lint`.
 - Replace list-to-boolean conditions with length checks for Ansible compatibility.
+- Select the Debian security origin by codename. The upstream allowed-origins default compares a codename with the archive suite, so it matches nothing on Debian.
 - Preserve the native null allowed-origins option when rendering unattended-upgrade configuration.
 - Guard cleanup operations when disabled. An empty package operation must not run as an installation.
 - Handle package holds only when requested. Compare complete package names and use argument lists for commands.
 - Read existing holds in check mode without changing them.
 - Apply the recommendation setting to dependency and Debian package installation without changing global APT policy.
-- Retain upstream repository, key, preference, proxy, remount, and timer capabilities without enabling them for existing callers.
+- Write repositories with `ansible.builtin.deb822_repository`. Drop `apt_keys` and the one-line repository entries, because `ansible-core` 2.25 removes both upstream modules.
+- Retain upstream preference, proxy, remount, and timer capabilities without enabling them for existing callers.
 
 Read the [role contract](README.md) before changing these controls.
 Compare future source updates with the pinned tree and reapply each intentional difference explicitly.
-Preserve the license, copyright notice, native input schemas, and current callers.
+Preserve the license, copyright notice, and current callers.
+Preserve the native input schemas, except for `apt_repositories` and `apt_keys`.
 Run caller syntax checks, production-profile lint, and `task verify` after an update.
 Managed-host behavior and idempotence require separate owner-approved verification.
