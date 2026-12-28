@@ -1,13 +1,16 @@
-# Keep GitHub Actions references current.
+# Keep the Python tools of the Ansible shell current. Groups keep the updates
+# in few pull requests, because each one needs the owner's approval.
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
+  - package-ecosystem: uv
+    directory: /ansible
     schedule:
-      interval: weekly
-      day: monday
-    open-pull-requests-limit: 5
+      interval: monthly
     groups:
-      github-actions:
+      python:
+        patterns:
+          - '*'
+      python-security:
+        applies-to: security-updates
         patterns:
           - '*'
