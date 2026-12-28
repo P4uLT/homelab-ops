@@ -26,3 +26,16 @@
           - shell_dirs.results | map(attribute='stat.exists') | select('equalto', false) | list | length == 0
         success_msg: "Ansible shell verified: {{ inventory_hostname }} is alive."
         quiet: true
+
+    # A play skips a host outside its group in silence. This reads the
+    # inventory alone, so it contacts no managed host.
+    - name: Assert every host has one maintenance population
+      ansible.builtin.assert:
+        that: >-
+          (item in groups['grp_servers_mutable'])
+          != (item in groups['grp_servers_immutable'])
+        fail_msg: >-
+          {{ item }} must be in grp_servers_mutable or grp_servers_immutable,
+          and not in both.
+        quiet: true
+      loop: "{{ groups['all'] }}"

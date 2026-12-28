@@ -53,7 +53,7 @@ group that nothing joins is a group that nothing joins, and you can see it.
 
 The corollary: a family group that everything receives is a trap. The day a
 machine of another kind joins it, the play reaches the wrong host. A host that
-belongs nowhere is just as bad, and nothing reports it.
+belongs nowhere is just as bad. `task ansible:run` reports it.
 
 ## One implementation, many callers
 
