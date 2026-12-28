@@ -18,6 +18,8 @@ onboarding, storage changes, and builds. Check mode can also change the node.
    `ansible/inventory/servers/group_vars/grp_servers_proxmox/secrets.sops.yaml`.
 4. Run `task ansible:run`. It contacts no managed host, and fails when a host
    isn't in exactly one [population](../../ansible/README.md#populations).
+5. Run `task ansible:canary`. It contacts no managed host, and fails when a PVE
+   node has no address, login, or storages.
 
 ## SSH access
 

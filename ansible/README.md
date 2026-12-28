@@ -28,9 +28,6 @@ The fleet is every machine Ansible manages, containers and VMs included.
 Keep the entry points separate. Image builds seal containers, and onboarding
 sets `ansible_user` for a temporary connection identity.
 
-A layer has an `all.yml` router and one file per concern. Run a concern with
-`task ansible:playbook`. Keep single-command checks in one file.
-
 ## Roles and parameters
 
 Playbooks select and order roles. Reuse a suitable role before adding a
@@ -78,9 +75,9 @@ When a machine type exists in both populations, its group name says which one.
 `grp_servers_mutable_lxc` and `grp_servers_immutable_lxc` both hold containers.
 A type with one population keeps the short name, as in `grp_servers_proxmox`.
 
-`task ansible:run` fails on a host in neither population, or in both. System
-plays target populations, so they would skip a host in neither without a word.
-To fix the failure:
+`task ansible:run` fails when a host is in neither population, or in both.
+Without this check, system plays would skip a host in neither population, and
+nothing would report it. To fix the failure:
 
 - For a machine set up by hand, put its leaf group under one population in
   `inventory/servers/groups.yml`.
@@ -134,8 +131,13 @@ Use `HOST=grp_servers_proxmox` only for an intended group-wide run.
 
 ## Layers
 
-`playbooks/site.yml` runs the layers in order. A host that fails in one layer
-takes no part in the next.
+`playbooks/site.yml` runs the layers in order. Each layer has an `all.yml` router
+and one file per topic. Keep a single-command check in one file.
+
+A host that fails in one play takes no part in the next ones. When every host of
+a play fails, the whole run stops. For example, a failed convergence of the only
+Proxmox node also keeps the Docker play from every other host. To run one topic
+alone, pass its file to `task ansible:playbook`.
 
 | Layer | Content | Target |
 | --- | --- | --- |
@@ -154,7 +156,8 @@ every node receives it, so there's nothing to opt into.
 Accounts follow the same split:
 
 - `servers/system/admin_account.yml` manages the admin account, which people and
-  Ansible log in with. `admin_users` declares it, with `sudo` rights and a key.
+  Ansible log in with, on mutable hosts. `admin_users` declares it, with `sudo`
+  rights and a key. Immutable workloads get the account from their image.
 - A service account belongs to the play that installs the service. Use the one
   its package or role creates before you add another. Keep it out of
   `admin_users`.
@@ -195,7 +198,8 @@ This runs `uv sync`, Galaxy installation, syntax checks, `ansible-lint`, the
 SOPS canary, and `verify.yml`. Syntax checks cover every entry point,
 the image one with its builders inventory. The verification playbook uses
 `inventory/servers` on localhost without connection credentials.
-The canary requires the age key. Without it, inventory loading fails.
+The canary requires the age key. Without it, inventory loading fails. The same
+playbook fails when a Proxmox VE node has no address, login, or storages.
 
 After an inventory change, `task ansible:run` runs `verify.yml` alone. It checks
 that each host has one [population](#populations).

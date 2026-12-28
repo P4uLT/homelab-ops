@@ -20,7 +20,7 @@ Ask who receives it.
 | Who receives it | Layer | The play targets |
 | --- | --- | --- |
 | Every host of one population or machine type | `servers/system/` | That group |
-| Several machine types, but not a whole population | `servers/system/` | `grp_system_<component>`, with each type as a child |
+| Several machine types, but not a whole population | `servers/system/` | `grp_system_<topic>`, with each type as a child |
 | Each host that opts in | `servers/services/` | `grp_services_<name>` |
 | Every clone of an image | `image/` | The builder groups |
 
@@ -46,12 +46,15 @@ Ask who receives it.
   population only when the type exists in both, as in
   `grp_servers_mutable_lxc`.
 - Name a playbook for its topic, like the role it calls:
-  `system/admin_account.yml`. The group that the play targets takes the same
-  word: `system/apt.yml` targets `grp_system_apt`.
+  `system/admin_account.yml`.
+- Create a `grp_system_<topic>` group only when a second machine type needs the
+  topic, and give it the word of the playbook. With one type, target that type:
+  `system/apt.yml` targets `grp_servers_mutable_lxc_debian`.
 - Start a play name with a verb: `Apply the Debian LXC package policy`.
 
-Example: a Raspberry Pi, maintained in place, joins the hosts that receive the
-apt policy.
+Example: a Raspberry Pi, maintained in place, is the second machine type to need
+the apt policy. Create `grp_system_apt`, target it in `system/apt.yml`, and move
+the policy's `group_vars` to it.
 
 ```yaml
 all:
@@ -61,7 +64,7 @@ all:
         grp_servers_mutable:
           children:
             grp_servers_rpi:       # one population, so the short name
-    grp_system_apt:                # the apt play targets this group
+    grp_system_apt:                # new: the apt play now targets it
       children:
         grp_servers_mutable_lxc_debian:
         grp_servers_rpi:
