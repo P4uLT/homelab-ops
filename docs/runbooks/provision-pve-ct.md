@@ -156,9 +156,10 @@ Then converge the one host, with owner approval:
 task ansible:site -- -l <host>
 ```
 
-Clones join `grp_servers_immutable_lxc` under `grp_servers_immutable`, outside
-the mutable Debian LXC branch.
-Mutable system plays don't target them. Service groups remain independent.
+Clones join `grp_servers_immutable_lxc` under `grp_servers_immutable`. Containers
+maintained in place use `grp_servers_mutable_lxc` instead. See
+[Ansible populations](../../ansible/README.md#populations).
+Mutable system plays don't target clones. Service groups remain independent.
 The required marker path is `/etc/image-build-info`.
 
 **Without SSH.** Use the node console commands above to enter the

@@ -3,7 +3,7 @@
 # Check SOPS decryption and inventory variables. This playbook doesn't change
 # a managed host or print variable values. Two checks, one entry: they run
 # together or not at all.
-- name: SOPS canary proof
+- name: Check the SOPS canary
   hosts: localhost
   connection: local
   gather_facts: false
@@ -13,14 +13,17 @@
         that: sops_canary | default('') | length > 0
         quiet: true
 
-- name: Inventory vars resolve for jarvis
-  hosts: jarvis
+# Every node, so a new one without an address fails here.
+- name: Check the Proxmox VE node variables
+  hosts: grp_servers_proxmox
   gather_facts: false
   tasks:
     - name: Assert connection variables exist
       ansible.builtin.assert:
         that:
-          - ansible_host is defined and ansible_host | length > 0
+          # Ansible fills ansible_host with the host name in a play, so read
+          # the inventory value, as the workload preflight does.
+          - hostvars[inventory_hostname].get('ansible_host', '') | length > 0
           - ansible_user is defined and ansible_user | length > 0
           # Terraform owns the access chain (terraform/bootstrap/pve/),
           # so this group holds no PVE users: the storages anchor it.

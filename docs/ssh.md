@@ -59,7 +59,7 @@ the repository. It's the revocation list for rotation and device loss.
 Rotate keys after device loss, departure, or suspected leaks. For the servers:
 
 1. Add the new key to the inventory, then apply it:
-   `task ansible:playbook -- playbooks/servers/system/users.yml`.
+   `task ansible:playbook -- playbooks/servers/system/admin_account.yml`.
 2. Log in with the new key.
 3. Remove the old key from the inventory, and run the same command again. It
    removes every key the inventory doesn't declare.

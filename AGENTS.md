@@ -55,12 +55,15 @@ ansible/
 ```
 
 - Classify server groups by maintenance policy, then system type and operating system when needed.
-- Keep mutable and immutable server membership disjoint. Give each group name one identity within its inventory.
+- Put each host in exactly one population, mutable or immutable. Run `task ansible:run` after an inventory change.
+- When a machine type exists in both populations, name the population in its group, as in `grp_servers_mutable_lxc`.
+- Give each group name one identity within its inventory.
 - Keep image builders in their separate inventory. Packer carries artifact inheritance, not Ansible group inheritance.
 - A group rename includes its `group_vars`, generated inventory template, and play targets.
 - Shared Proxmox plays read credentials from each node's own variable. Don't use Jarvis credentials for another node.
 - Convergence tasks require an explicit `HOST`. Use `--list-hosts` before host contact.
 - See [ansible/README.md](ansible/README.md) for the full inventory contract.
+- Load the `ansible-layout` skill before you plan or make a change to hosts, groups, or plays. Load `ansible-roles` before you add a role or a package.
 
 ## Hard rules
 
@@ -186,6 +189,6 @@ bare metal. Use `host` only when the system type is unknown.
 - `terraform/BACKEND.md`: Terraform state design and recovery.
 - `.agents/skills/docs-sync`: documentation updates and concise prose.
 - `.agents/skills/identity-separation`: which layer may carry this homelab's identity.
-- `.agents/skills/ansible-layout`: where a play, a layer, or a file belongs.
+- `.agents/skills/ansible-layout`: where a play or a group belongs, and what to call it.
 - `.agents/skills/ansible-roles`: when a local role earns its directory.
 - `.agents/skills/guest-ids`: which ID a PVE guest takes, and what an ID change destroys.

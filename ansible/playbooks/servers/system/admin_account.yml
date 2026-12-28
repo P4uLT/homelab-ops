@@ -4,7 +4,7 @@
 # options. The image bakes it for a workload, and this play gives it to the
 # hosts we built by hand. The package that lets the account become root comes
 # first. Run it alone with task ansible:playbook.
-- name: The account every host we own carries
+- name: Apply the admin account
   hosts: grp_servers_mutable
   become: true
   gather_facts: true
