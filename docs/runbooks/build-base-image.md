@@ -265,9 +265,9 @@ compatibility separately.
 
 ## Refresh a source
 
-No dependency bot watches the image sources: Dependabot covers GitHub
-Actions only. Refresh a pin when a new Debian point release ships, or
-when a serious security fix changes the source.
+No dependency bot watches the image sources: Dependabot covers the Python
+packages in `ansible/` only. Refresh a pin when a new Debian point release
+ships, or when a serious security fix changes the source.
 
 The pins and their evidence:
 
